@@ -1,0 +1,30 @@
+import type { AppData, CampusItem, Filter, ImportInput, PersonalEvent, View } from "../lib/types.ts";
+import type { ReconcileResult, SimulationScenario } from "../lib/reconciliation.ts";
+import type { AdviceSource } from "../lib/advice.ts";
+
+export interface AssistantMessage {
+  role: "user" | "assistant";
+  text: string;
+  advice?: { mode: "ai" | "local" | "fallback"; sources: AdviceSource[] };
+}
+export interface ImportModal {
+  type: "import"; form: ImportInput; stage: "input" | "preview";
+  items: CampusItem[]; selected: string[]; busy: boolean; error: string;
+  warnings: string[]; mode: "local" | "ai"; example: boolean;
+  rawId: string | null; sourceMessageId: string; sourceVersion: string; previousVersionId: string | null;
+}
+export type Modal = ImportModal | { type: "detail"; id: string } | { type: "raw"; id: string } | { type: "edit"; item: CampusItem; error: string } | { type: "ics"; text: string; count: number } | { type: "source"; name: string } | { type: "personal"; event: PersonalEvent; error: string } | { type: "rsvp"; id: string } | { type: "schedule-conflict"; id: string; remember: boolean } | { type: "reset" } | null;
+export interface UIState {
+  data: AppData; view: View; filter: Filter; query: string; hideExamples: boolean;
+  sampleMode?: boolean;
+  modal: Modal; aiConfigured: boolean; storageWritable: boolean;
+  toast: string; undoId: string | null; mobileNav: boolean; now: Date;
+  storageWarning?: string; courseFilter?: string; sourceFilter?: string; calendarType?: "all" | "event" | "deadline";
+  selectedCalendar?: string[]; simulationScenario?: SimulationScenario; simulationResult?: ReconcileResult | null;
+  calendarOffset?: number; calendarDay?: string | null; taskFilter?: "all" | "homework" | "exam";
+  activityId?: string;
+  preferenceStep?: number;
+  assistantOpen?: boolean; assistantText?: string; assistantMessages?: AssistantMessage[];
+  assistantUseAI?: boolean; assistantBusy?: boolean;
+  assistantDrafts?: PersonalEvent[]; voiceSupported?: boolean; listening?: boolean; voiceLang?: string;
+}

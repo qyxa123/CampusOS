@@ -1,0 +1,131 @@
+# Validation record
+
+Date: 2026-11-16. Runtime: Node.js 25.2.1 on macOS.
+
+| Check | Result |
+| --- | --- |
+| `npm test` | 45 passed, 0 failed |
+| Packaged offline UI in jsdom | 22 passed, 0 failed; no external requests or real browser |
+| Full `npm run typecheck` | Passed, including Next.js, React, core, client, server and tests |
+| `npm run preview:build` | Passed; generated HTML uses the actual shared app modules |
+| Next.js dependencies | Installed successfully; npm generated the actual `package-lock.json` |
+| HTTP preview | Successfully served on loopback; same-origin status API checked |
+| Real browser layout / responsive QA | PSU revision checked at the default 825 × 773 viewport: three pages, six-card overview, focus expansion, automatic advance, calendar insertion and undo. Previous revision also checked at 390 × 844. |
+| Next.js production build | Passed (`npm run build`) |
+| Voice recognition / microphone | Capability detection and fallback implemented; real microphone and speech provider not used |
+| RSVP | Supplied link, new-tab target and calendar insertion checked with a synthetic DOM fixture; no external page opened or registration submitted |
+| Live LLM call | Not performed; adapter contract tested with mocked responses only |
+| Supabase, Outlook, GroupMe | Not connected; no integration or RLS runtime claims |
+
+The DOM tests use jsdom with a dialog API shim. They exercise the packaged application: save and reload, category/search filters, balance-driven card ordering, import review, original-source preservation, duplicate detection, example provenance, hide/undo, disconnected-source status, reset confirmation, and invalid-input handling. They do not verify CSS layout, native dialogs, download behavior, focus behavior in every browser, or real network/provider behavior.
+
+The AI tests check the structured-output contract, refusal handling, invalid dates, and preservation of source provenance. JSON schema validation is not evidence that a model's extracted facts are grounded; all AI candidates require review.
+
+New planner tests cover bilingual recurring plans, multiple weekdays, recurrence beyond the initial three weeks, end dates, unknown/ambiguous times, activity acceptance before calendar insertion and stored-data validation. New DOM tests cover the three-week view, sidebar persistence, RSVP presentation, skip/undo, task completion/undo, manual plan editing/removal/undo and confirming two recurring plans then reloading.
+
+The simplified UI removes campus/location branding, breadcrumb/status copy, repeated helper captions, sample banners, decorative activity graphics and the page footer. Secondary navigation is a closed More disclosure by default, with outside-click and Escape dismissal. The sidebar DOM test covers opening More, dismissing it and reaching the balance view. At 390px the calendar shows all 21 dates with activity dots; selecting a day reveals its schedule without horizontal page overflow. Example provenance remains in details, hover titles and accessible labels.
+
+The planning assistant is a labeled local command parser, not a connected conversation model. Browser voice recognition may use an online browser-vendor service; it starts only from the microphone control and does not submit the transcript automatically. Calendar plans stay in the current browser; no school account or external calendar synchronization is connected.
+
+## PSU three-page revision
+
+The main navigation now has Calendar, Coursework and Activity. Calendar is the
+default page. Activity has a paged Focus mode and a three-column desktop overview
+with six compact cards fitting the checked viewport; additional cards continue
+below. Grid decisions retain their card positions. A new DOM scenario covers
+paging, automatic advance, overview mode persistence, expansion and decision
+preservation after reload. Built-in examples use a local AI-generated photo
+atlas, embedded into the offline HTML. Imported notices receive neutral covers.
+Club colors are stable by source.
+
+In the real browser, an existing example was added in Focus, the next card
+appeared, and its entry was observed in Calendar. The addition was then undone.
+Existing notices, completed coursework, saved activities and the user's weekly
+plan were retained. The current storage has no pending coursework, so the real
+browser shows the empty state; nonempty coursework and exam behavior are covered
+by the fixture-based DOM checks. The PSU mobile layout and real microphone or
+external RSVP flow were not re-tested in this revision.
+
+## Preferences settings revision
+
+Preferences now has a direct sidebar entry. The page contains interest selection,
+learning/life balance, and the existing Focus/Grid preference. Course input and
+the fixed Eastern timezone are under a closed disclosure; source identity and
+feedback remain intact. Reset restores interests, balance, and the activity view
+with Undo, while retaining notices, courses, and calendar plans. Open course
+settings and focused interest buttons survive settings re-renders.
+
+A new packaged DOM scenario verifies direct access, interest and balance
+persistence, activity view selection, course editing without closing the
+disclosure, reload, reset/undo, and return to Activity. Real browser checks at the
+default viewport confirmed the sidebar entry, interest persistence after reload,
+keyboard slider changes, and the course disclosure. The temporary browser test
+changes to interest and balance were restored to their previous values. The
+settings are local browser preferences; no account or calendar sync was added.
+
+## Scenario choices and scheduling conflicts
+
+Three fictional pairwise scenarios are shown one at a time. Explicit left/right
+answers and remembered scheduling decisions contribute bounded local ranking
+weights; Depends has no directional contribution. Existing manual interests and
+learning/life balance are retained. The optional records are validated,
+deduplicated and bounded during load. They can be revised or cleared, and reset
+has Undo. This is local scoring, not a connected or trained conversation model.
+
+Activity additions compare supplied time intervals against accepted activities,
+dated academic events, and personal/weekly plans. Adjacent intervals do not
+conflict. Unknown durations remain unknown; shared starts or a known interval
+containing the other start produce a possible-overlap prompt. Different starts
+with both end times unknown cannot be fully checked. Fictional schedules do not
+block real notices. Manual/assistant-created personal plans do not yet open this
+conflict flow; the new prompt applies to Activity additions.
+
+Choosing a new activity can replace overlapping optional activity entries, with
+Undo, while preserving source notices. Classes, exams and entire recurring
+personal plans cannot be removed by this action; Add anyway explicitly retains
+both. Remembering is optional, and Keep both contributes no directional vote.
+
+Seven new core checks cover ranking, validation, revised pair choices, interval
+boundaries, unknown durations, overnight events, recurrence and fixed plans.
+Three new packaged DOM scenarios cover question progression/reload/clear/undo,
+activity switching/keeping/both/opt-out, original preservation and retention of a
+weekly series. Browser QA uses a separate loopback fixture origin for the
+lecture/climbing decision, apart from the user's calendar and preferences.
+
+The real browser fixture confirmed the conflict prompt's preference hint,
+switching to climbing, the resulting single climbing calendar entry, and the
+remembered-choice count in Preferences. The main browser displayed the new
+unanswered scenario; its existing preference values were retained.
+
+## Single student example
+
+The `?simulation=sample` URL seeds one fictional STEM student with two course
+series, three coursework items and six activities. The example uses separate
+`sample:` storage keys. A new DOM scenario verifies all notices retain fictional
+provenance, the climbing/lecture conflict can be resolved, and the ordinary
+workspace remains unchanged. Core tests, all 22 DOM tests, typecheck, offline
+packaging and the production build passed after this change.
+
+The real browser showed the six-activity overview and the lecture/climbing
+conflict prompt. The sample was left open with its original lecture selection;
+no external RSVP or account synchronization was performed. No private mail or
+GroupMe messages are included in the sample.
+
+## Calendar file import and schedule advice
+
+Calendar snapshots follow the existing save, review and confirm flow. The tests
+verify UTC-to-Eastern conversion, Canvas quiz deadlines, preservation of the
+complete source text, and coverage reporting for recurring entries. A packaged
+browser test uploads a synthetic calendar file, confirms a quiz in Coursework,
+asks for its date, and opens the linked notice from the answer.
+
+The local browser preview answered the fictional Saturday-night party question
+using the Sunday club meeting, homework deadline and later quiz. The club
+meeting reference opened the fictional original notice. The model request and
+response were tested with a simulated provider, including rejecting unsupported
+references and sending only the approved schedule fields. The preview had no
+configured API key.
+
+All 49 core/API tests and 24 packaged DOM tests passed. The offline preview,
+TypeScript check and Webpack production build passed. Turbopack's temporary
+build worker could not bind a local port in this environment.
