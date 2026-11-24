@@ -40,6 +40,17 @@ export interface CampusItem {
   relatedItemIds?: string[];
   revision?: number;
   previousSchedule?: string | null;
+  fieldEvidence?: FieldEvidence[];
+  correctedFields?: EvidenceField[];
+}
+export const EVIDENCE_FIELDS = ["date", "time", "endDate", "endTime", "deadline", "deadlineTime", "location", "scope", "eventStatus"] as const;
+export type EvidenceField = typeof EVIDENCE_FIELDS[number];
+export interface FieldEvidence {
+  field: EvidenceField;
+  value: string | null;
+  start: number;
+  quote: string;
+  rawId?: string;
 }
 export interface PreferenceFact { category: Category; interests: Interest[]; }
 export interface PreferenceDecision { key: string; chosen: PreferenceFact; other: PreferenceFact; }

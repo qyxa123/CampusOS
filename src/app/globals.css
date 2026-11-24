@@ -460,3 +460,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 @media(max-width:540px){.psu-layout .preference-quiz{padding:21px 19px;margin-bottom:17px}.psu-layout .quiz-heading{margin-bottom:17px}.psu-layout .quiz-kicker{font-size:10px}.psu-layout .preference-quiz h2{font-size:21px}.psu-layout .quiz-context{font-size:11px}.psu-layout .quiz-options{gap:10px;margin-top:19px}.psu-layout .quiz-option{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:17px 13px;min-height:153px}.psu-layout .quiz-option-icon{width:37px;height:37px}.psu-layout .quiz-option-icon svg{height:23px;width:23px}.psu-layout .quiz-option strong{font-size:12px}.psu-layout .quiz-option small{font-size:9px}.psu-layout .quiz-footer{font-size:9px}.psu-layout .quiz-footer .text-button{font-size:10px}.psu-layout .learning-details>div{align-items:flex-start;flex-direction:column;gap:9px}.psu-layout .conflict-plan{padding:15px}.psu-layout .conflict-plan h3{font-size:14px}.psu-layout .conflict-plan p{font-size:10px}.psu-layout .conflict-actions{gap:8px}.psu-layout .conflict-actions .button{font-size:11px;padding-inline:10px}.psu-layout .conflict-effect{font-size:10px}.psu-layout .app-dialog .conflict-remember{font-size:10px}}
 .psu-layout .sample-workspace-label{font-size:11px;color:#8596ad;background:#f2f6fc;border:1px solid #e4ebf6;border-radius:6px;padding:6px 9px;white-space:nowrap}
 @media(max-width:540px){.psu-layout .sample-workspace-label{font-size:9px;padding:5px 7px}}
+
+.field-evidence{margin:20px 0}
+.field-evidence h3{font-size:14px;margin-bottom:10px}
+.field-evidence dl{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.field-evidence dl>div{padding:10px 12px;background:#f2f6fc;border-radius:7px;overflow-wrap:anywhere}
+.field-evidence dt{font-size:11px;font-weight:650;color:#46566d;margin-bottom:4px}
+.field-evidence dd{margin:0;font-size:13px;line-height:1.45}
+.field-evidence dd small,.field-evidence button,.field-evidence blockquote{display:block;margin:4px 0 0;font-size:11px;text-align:left}
+.field-evidence button{text-decoration:underline;text-underline-offset:2px}
+#source-evidence-quote{background:#ffe39d;color:#192d46;scroll-margin:12px}

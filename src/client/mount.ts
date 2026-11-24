@@ -1,7 +1,8 @@
 import { createDemoData } from "../lib/demo.ts";
 import { dayKey, validDay } from "../lib/dates.ts";
-import { INTERESTS } from "../lib/types.ts";
-import type { CampusItem, ExtractResult, Filter, ImportInput, PersonalEvent, View } from "../lib/types.ts";
+import { EVIDENCE_FIELDS, INTERESTS } from "../lib/types.ts";
+import { bindFieldEvidence, evidenceMatches } from "../lib/evidence.ts";
+import type { CampusItem, EvidenceField, ExtractResult, Filter, ImportInput, PersonalEvent, View } from "../lib/types.ts";
 import { isCalendarText, MAX_CALENDAR_CHARS, MAX_CALENDAR_ITEMS, MAX_NOTICE_CHARS, normalizePreferences, validateImport, validateItem } from "../lib/validation.ts";
 import { extractCalendarFile } from "../lib/calendar-import.ts";
 import { LocalRepository } from "../lib/repository.ts";
@@ -354,6 +355,11 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     }
     else if (action === "reset-preferences") { const old = s.data.preferences; const activityMode = s.data.planner.activityMode; const preferenceStep = s.preferenceStep; s.preferenceStep = undefined; s.data.preferences = normalizePreferences(null); s.data.planner.activityMode = "focus"; persist(); toast("Default preferences restored", () => { s.data.preferences = old; s.data.planner.activityMode = activityMode; s.preferenceStep = preferenceStep; persist(); }); }
     else if (action === "raw") s.modal = { type: "raw", id };
+    else if (action === "field-evidence" && item) {
+      const evidence = item.fieldEvidence?.[Number(target.dataset.evidence)];
+      const raw = evidence && s.data.rawMessages.find(message => message.id === evidence.rawId);
+      if (raw && evidenceMatches(evidence, raw.originalText)) s.modal = { type: "raw", id: raw.id, evidence, returnId: item.id };
+    }
     else if (action === "edit" && item) s.modal = { type: "edit", item: { ...item }, error: "" };
     else if (action === "verify-item" && item) { item.reviewState = "verified"; persist(); toast("Details marked reviewed."); }
     else if (action === "save-edit" && s.modal?.type === "edit") { const valid = validateItem(s.modal.item); if (!valid) s.modal.error = "Please check the title, dates and times."; else { valid.reviewState = "verified"; valid.revision = (valid.revision || 0) + 1; s.data.items = s.data.items.map(i => i.id === valid.id ? valid : i); persist(); s.modal = { type: "detail", id: valid.id }; } }
@@ -364,12 +370,29 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     else if (action === "grade-add") { s.data.gradeBook.entries.push({ id: crypto.randomUUID(), name: "New assessment", weight: null, actual: null }); persist(); }
     else if (action === "grade-remove") { s.data.gradeBook.entries = s.data.gradeBook.entries.filter(e => e.id !== id); persist(); }
     render(); if (addition) animateAddition(addition.item, addition.from);
+    if (action === "field-evidence") {
+      const quote = root.querySelector<HTMLElement>("#source-evidence-quote");
+      quote?.focus();
+      quote?.scrollIntoView?.({ block: "center" });
+    }
     if (["scenario-answer", "scenario-step", "scenario-edit"].includes(action || "")) root.querySelector<HTMLElement>("#choice-title")?.focus({ preventScroll: true });
     if (action === "assistant-toggle" && s.assistantOpen) root.querySelector<HTMLElement>("#assistant-input")?.focus();
     if (action === "activity-mode") root.querySelector<HTMLElement>(`.mode-button[data-mode="${s.data.planner.activityMode}"]`)?.focus({ preventScroll: true });
     if (action === "navigate") root.querySelector(".page-content")?.classList.add("view-enter");
   }
-  function updateItemField(t: HTMLInputElement | HTMLSelectElement) { const m = s.modal; const item = m?.type === "edit" ? m.item : m?.type === "import" ? m.items.find(i => i.id === t.dataset.editItem) : null; if (item && t.dataset.itemField) (item as unknown as Record<string, unknown>)[t.dataset.itemField] = t.value || (t.dataset.itemField === "title" ? "" : null); }
+  function updateItemField(t: HTMLInputElement | HTMLSelectElement) {
+    const m = s.modal;
+    const item = m?.type === "edit" ? m.item : m?.type === "import" ? m.items.find(i => i.id === t.dataset.editItem) : null;
+    const field = t.dataset.itemField;
+    if (!item || !field) return;
+    const value = t.value || (field === "title" ? "" : null);
+    const fields = item as unknown as Record<string, unknown>;
+    if (fields[field] === value) return;
+    fields[field] = value;
+    if (EVIDENCE_FIELDS.includes(field as EvidenceField)) {
+      item.correctedFields = [...new Set([...(item.correctedFields || []), field as EvidenceField])];
+    }
+  }
   function onInput(event: Event) {
     const t = event.target as HTMLInputElement;
     if (t.id === "campus-search") { s.query = t.value; render(); }
@@ -448,7 +471,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
       if (disposed || s.modal !== m) return;
       if (!Array.isArray(result.items) || result.items.length > (calendar ? MAX_CALENDAR_ITEMS : 12)) throw new Error("The extraction response was invalid.");
       const checked = result.items.map(validateItem); if (checked.some(i => !i)) throw new Error("The response included invalid details. Your original is saved; please retry.");
-      m.items = (checked as CampusItem[]).map(i => ({ ...i, originalText: calendar ? i.originalText : m.form.text, sourceName: m.form.sourceName, sourceUrl: m.form.sourceUrl || i.sourceUrl, rawMessageIds: [raw.id], ...(m.example ? { mode: "example" as const } : {}) }));
+      m.items = (checked as CampusItem[]).map(i => ({ ...i, originalText: calendar ? i.originalText : m.form.text, sourceName: m.form.sourceName, sourceUrl: m.form.sourceUrl || i.sourceUrl, rawMessageIds: [raw.id], fieldEvidence: bindFieldEvidence(i, raw), ...(m.example ? { mode: "example" as const } : {}) }));
       m.selected = m.items.map(i => i.id); m.mode = result.mode === "ai" ? "ai" : "local"; m.warnings = Array.isArray(result.warnings) ? result.warnings.filter(i => typeof i === "string") : []; m.stage = "preview"; raw.status = m.items.length ? "needs_review" : "empty"; persist();
     } catch (error) { raw.status = "failed"; raw.error = error instanceof Error && error.name !== "AbortError" ? error.message : "Extraction timed out. Please try again."; persist(); if (!disposed && s.modal === m) m.error = raw.error; }
     finally { clearTimeout(timeout); timers.delete(timeout); m.busy = false; if (request === currentRequest) request = null; render(); }

@@ -1,4 +1,4 @@
-import type { AppData, CampusItem, Filter, ImportInput, PersonalEvent, View } from "../lib/types.ts";
+import type { AppData, CampusItem, FieldEvidence, Filter, ImportInput, PersonalEvent, View } from "../lib/types.ts";
 import type { ReconcileResult, SimulationScenario } from "../lib/reconciliation.ts";
 import type { AdviceSource } from "../lib/advice.ts";
 
@@ -13,7 +13,7 @@ export interface ImportModal {
   warnings: string[]; mode: "local" | "ai"; example: boolean;
   rawId: string | null; sourceMessageId: string; sourceVersion: string; previousVersionId: string | null;
 }
-export type Modal = ImportModal | { type: "detail"; id: string } | { type: "raw"; id: string } | { type: "edit"; item: CampusItem; error: string } | { type: "ics"; text: string; count: number } | { type: "source"; name: string } | { type: "personal"; event: PersonalEvent; error: string } | { type: "rsvp"; id: string } | { type: "schedule-conflict"; id: string; remember: boolean } | { type: "reset" } | null;
+export type Modal = ImportModal | { type: "detail"; id: string } | { type: "raw"; id: string; evidence?: FieldEvidence; returnId?: string } | { type: "edit"; item: CampusItem; error: string } | { type: "ics"; text: string; count: number } | { type: "source"; name: string } | { type: "personal"; event: PersonalEvent; error: string } | { type: "rsvp"; id: string } | { type: "schedule-conflict"; id: string; remember: boolean } | { type: "reset" } | null;
 export interface UIState {
   data: AppData; view: View; filter: Filter; query: string; hideExamples: boolean;
   sampleMode?: boolean;

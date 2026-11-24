@@ -1,9 +1,10 @@
-import { INTERESTS } from "./types.ts";
+import { EVIDENCE_FIELDS, INTERESTS } from "./types.ts";
 import type { AppData, CampusItem, ImportInput, Preferences, RawMessage } from "./types.ts";
 import { validDay, validTime } from "./dates.ts";
 import { defaultGradeBook, validateGradeBook } from "./grades.ts";
 import { normalizePlanner } from "./planner.ts";
 import { normalizeChoices } from "./preferences.ts";
+import { mergeFieldEvidence, readFieldEvidence } from "./evidence.ts";
 
 export function safeUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -59,7 +60,7 @@ export function validateItem(value: unknown): CampusItem | null {
   for (const k of ["endDate"]) if (v[k] != null && !validDay(v[k])) return null;
   if (v.endTime != null && !validTime(v.endTime)) return null;
   const shortText = (key: string, max = 300) => typeof v[key] === "string" ? (v[key] as string).slice(0, max) : null;
-  return { ...v, sourceUrl: safeUrl(v.sourceUrl), interests: [...new Set(v.interests)],
+  const item = { ...v, sourceUrl: safeUrl(v.sourceUrl), interests: [...new Set(v.interests)],
     rawMessageIds: Array.isArray(v.rawMessageIds) ? v.rawMessageIds.filter(i => typeof i === "string") : [],
     ...(v.sourceEventId !== undefined ? { sourceEventId: shortText("sourceEventId", 200) } : {}),
     course: shortText("course", 100), academicType: ["quiz", "exam", "homework", "office_hours", "course_notice"].includes(String(v.academicType)) ? v.academicType : null,
@@ -70,6 +71,10 @@ export function validateItem(value: unknown): CampusItem | null {
     completed: v.completed === true, relatedItemIds: Array.isArray(v.relatedItemIds) ? v.relatedItemIds.filter(i => typeof i === "string") : [],
     revision: typeof v.revision === "number" && Number.isInteger(v.revision) && v.revision >= 0 ? v.revision : 0
   } as unknown as CampusItem;
+  item.fieldEvidence = readFieldEvidence(v.fieldEvidence, item);
+  const correctedFields = Array.isArray(v.correctedFields) ? v.correctedFields : [];
+  item.correctedFields = EVIDENCE_FIELDS.filter(field => correctedFields.includes(field) && item[field] != null);
+  return item;
 }
 export function legacyRaw(item: CampusItem, id = `legacy-${item.id}`): RawMessage {
   return { id, sourceKind: item.sourceKind, sourceName: item.sourceName, sourceUrl: item.sourceUrl,
@@ -134,7 +139,8 @@ export function mergeItems(existing: CampusItem[], incoming: CampusItem[]): { it
     const key = fingerprint(item);
     const index = keys.get(key);
     if (index !== undefined) {
-      items[index] = { ...items[index], rawMessageIds: [...new Set([...(items[index].rawMessageIds || []), ...(item.rawMessageIds || [])])] };
+      items[index] = { ...items[index], rawMessageIds: [...new Set([...(items[index].rawMessageIds || []), ...(item.rawMessageIds || [])])],
+        fieldEvidence: mergeFieldEvidence(items[index], item) };
       mapping[item.id] = items[index].id; continue;
     }
     keys.set(key, items.length); items.push(item); mapping[item.id] = item.id; added++;

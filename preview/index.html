@@ -460,6 +460,16 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 @media(max-width:540px){.psu-layout .preference-quiz{padding:21px 19px;margin-bottom:17px}.psu-layout .quiz-heading{margin-bottom:17px}.psu-layout .quiz-kicker{font-size:10px}.psu-layout .preference-quiz h2{font-size:21px}.psu-layout .quiz-context{font-size:11px}.psu-layout .quiz-options{gap:10px;margin-top:19px}.psu-layout .quiz-option{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:17px 13px;min-height:153px}.psu-layout .quiz-option-icon{width:37px;height:37px}.psu-layout .quiz-option-icon svg{height:23px;width:23px}.psu-layout .quiz-option strong{font-size:12px}.psu-layout .quiz-option small{font-size:9px}.psu-layout .quiz-footer{font-size:9px}.psu-layout .quiz-footer .text-button{font-size:10px}.psu-layout .learning-details>div{align-items:flex-start;flex-direction:column;gap:9px}.psu-layout .conflict-plan{padding:15px}.psu-layout .conflict-plan h3{font-size:14px}.psu-layout .conflict-plan p{font-size:10px}.psu-layout .conflict-actions{gap:8px}.psu-layout .conflict-actions .button{font-size:11px;padding-inline:10px}.psu-layout .conflict-effect{font-size:10px}.psu-layout .app-dialog .conflict-remember{font-size:10px}}
 .psu-layout .sample-workspace-label{font-size:11px;color:#8596ad;background:#f2f6fc;border:1px solid #e4ebf6;border-radius:6px;padding:6px 9px;white-space:nowrap}
 @media(max-width:540px){.psu-layout .sample-workspace-label{font-size:9px;padding:5px 7px}}
+
+.field-evidence{margin:20px 0}
+.field-evidence h3{font-size:14px;margin-bottom:10px}
+.field-evidence dl{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.field-evidence dl>div{padding:10px 12px;background:#f2f6fc;border-radius:7px;overflow-wrap:anywhere}
+.field-evidence dt{font-size:11px;font-weight:650;color:#46566d;margin-bottom:4px}
+.field-evidence dd{margin:0;font-size:13px;line-height:1.45}
+.field-evidence dd small,.field-evidence button,.field-evidence blockquote{display:block;margin:4px 0 0;font-size:11px;text-align:left}
+.field-evidence button{text-decoration:underline;text-underline-offset:2px}
+#source-evidence-quote{background:#ffe39d;color:#192d46;scroll-margin:12px}
 </style></head><body><div id="app"><div class="boot">Finding your campus compass…</div></div><script>"use strict";
 const __campusModules = Object.create(null);
 __campusModules["src/lib/dates.ts"] = (() => {
@@ -546,6 +556,17 @@ const INTERESTS = ["Engineering", "AI & tech", "Research", "Career", "Sports", "
                             
                     
                                    
+                                  
+                                    
+ 
+const EVIDENCE_FIELDS = ["date", "time", "endDate", "endTime", "deadline", "deadlineTime", "location", "scope", "eventStatus"]         ;
+                                                           
+                                
+                       
+                       
+                
+                
+                 
  
                                                                               
                                                                                                    
@@ -598,7 +619,7 @@ const INTERESTS = ["Engineering", "AI & tech", "Research", "Career", "Sports", "
                                                                                                                                                            
                                                               
 
-return { INTERESTS };
+return { INTERESTS, EVIDENCE_FIELDS };
 })();
 __campusModules["src/lib/grades.ts"] = (() => {
                                             
@@ -815,13 +836,71 @@ function activityFact(item            )                 { return { category: ite
 
 return { PREFERENCE_SCENARIOS, normalizeChoices, preferenceAffinity, rememberPreference, activityFact };
 })();
+__campusModules["src/lib/evidence.ts"] = (() => {
+const {  EVIDENCE_FIELDS  } = __campusModules["src/lib/types.ts"];
+                                                                                       
+
+                                                                
+
+function noticeBlocks(text        )                  {
+  let start = 0;
+  return text.split(/\n\s*-{3,}\s*\n/).map(quote => {
+    const block = { start: text.indexOf(quote, start), quote };
+    start = block.start + quote.length;
+    return block;
+  }).filter(block => block.quote.trim());
+}
+
+function labeledField(text        , label        )                                                  {
+  const match = new RegExp(`^[\\t ]*(?:${label})[\\t ]*[:：][\\t ]*([^\\r\\n]*)`, "im").exec(text);
+  if (!match || !match[1].trim()) return;
+  return { start: match.index, quote: match[0].trimEnd(), value: match[1].trim() };
+}
+
+function isUnknownFact(text        )          {
+  return /^(?:(?:room|location|venue)\s+(?:is\s+)?)?(?:tbd|tba|to be (?:announced|determined|confirmed)|unknown|待定|未定|待通知)[.!。]?$/i.test(text.trim());
+}
+
+function evidenceMatches(evidence               , original        )          {
+  return original.startsWith(evidence.quote, evidence.start);
+}
+
+function readFieldEvidence(value         , item            )                  {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 120).filter((entry)                         => {
+    if (!entry || typeof entry !== "object" || !EVIDENCE_FIELDS.includes(entry.field)) return false;
+    return entry.value === (item[entry.field                 ] ?? null)
+      && Number.isInteger(entry.start) && entry.start >= 0 && entry.start < 100_000
+      && typeof entry.quote === "string" && entry.quote.trim().length > 0 && entry.quote.length <= 1600
+      && (entry.rawId === undefined || typeof entry.rawId === "string" && entry.rawId.length <= 240);
+  });
+}
+
+function bindFieldEvidence(item            , raw            )                  {
+  return readFieldEvidence(item.fieldEvidence, item)
+    .filter(entry => evidenceMatches(entry, raw.originalText))
+    .map(entry => ({ ...entry, rawId: raw.id }));
+}
+
+function mergeFieldEvidence(current            , incoming            )                  {
+  const unique = new Map                       ();
+  for (const entry of [...(current.fieldEvidence || []), ...(incoming.fieldEvidence || [])]) {
+    if (entry.value !== (current[entry.field] ?? null)) continue;
+    unique.set(JSON.stringify([entry.field, entry.rawId, entry.start]), entry);
+  }
+  return [...unique.values()].slice(0, 120);
+}
+
+return { noticeBlocks, labeledField, isUnknownFact, evidenceMatches, readFieldEvidence, bindFieldEvidence, mergeFieldEvidence };
+})();
 __campusModules["src/lib/validation.ts"] = (() => {
-const {  INTERESTS  } = __campusModules["src/lib/types.ts"];
+const {  EVIDENCE_FIELDS, INTERESTS  } = __campusModules["src/lib/types.ts"];
                                                                                             
 const {  validDay, validTime  } = __campusModules["src/lib/dates.ts"];
 const {  defaultGradeBook, validateGradeBook  } = __campusModules["src/lib/grades.ts"];
 const {  normalizePlanner  } = __campusModules["src/lib/planner.ts"];
 const {  normalizeChoices  } = __campusModules["src/lib/preferences.ts"];
+const {  mergeFieldEvidence, readFieldEvidence  } = __campusModules["src/lib/evidence.ts"];
 
 function safeUrl(value         )                {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -877,7 +956,7 @@ function validateItem(value         )                    {
   for (const k of ["endDate"]) if (v[k] != null && !validDay(v[k])) return null;
   if (v.endTime != null && !validTime(v.endTime)) return null;
   const shortText = (key        , max = 300) => typeof v[key] === "string" ? (v[key]          ).slice(0, max) : null;
-  return { ...v, sourceUrl: safeUrl(v.sourceUrl), interests: [...new Set(v.interests)],
+  const item = { ...v, sourceUrl: safeUrl(v.sourceUrl), interests: [...new Set(v.interests)],
     rawMessageIds: Array.isArray(v.rawMessageIds) ? v.rawMessageIds.filter(i => typeof i === "string") : [],
     ...(v.sourceEventId !== undefined ? { sourceEventId: shortText("sourceEventId", 200) } : {}),
     course: shortText("course", 100), academicType: ["quiz", "exam", "homework", "office_hours", "course_notice"].includes(String(v.academicType)) ? v.academicType : null,
@@ -888,6 +967,10 @@ function validateItem(value         )                    {
     completed: v.completed === true, relatedItemIds: Array.isArray(v.relatedItemIds) ? v.relatedItemIds.filter(i => typeof i === "string") : [],
     revision: typeof v.revision === "number" && Number.isInteger(v.revision) && v.revision >= 0 ? v.revision : 0
   }                         ;
+  item.fieldEvidence = readFieldEvidence(v.fieldEvidence, item);
+  const correctedFields = Array.isArray(v.correctedFields) ? v.correctedFields : [];
+  item.correctedFields = EVIDENCE_FIELDS.filter(field => correctedFields.includes(field) && item[field] != null);
+  return item;
 }
 function legacyRaw(item            , id = `legacy-${item.id}`)             {
   return { id, sourceKind: item.sourceKind, sourceName: item.sourceName, sourceUrl: item.sourceUrl,
@@ -952,7 +1035,8 @@ function mergeItems(existing              , incoming              )             
     const key = fingerprint(item);
     const index = keys.get(key);
     if (index !== undefined) {
-      items[index] = { ...items[index], rawMessageIds: [...new Set([...(items[index].rawMessageIds || []), ...(item.rawMessageIds || [])])] };
+      items[index] = { ...items[index], rawMessageIds: [...new Set([...(items[index].rawMessageIds || []), ...(item.rawMessageIds || [])])],
+        fieldEvidence: mergeFieldEvidence(items[index], item) };
       mapping[item.id] = items[index].id; continue;
     }
     keys.set(key, items.length); items.push(item); mapping[item.id] = item.id; added++;
@@ -1148,23 +1232,26 @@ __campusModules["src/lib/calendar-import.ts"] = (() => {
 const {  wallTimeToUTC  } = __campusModules["src/lib/calendar.ts"];
 const {  addDays, CAMPUS_TIMEZONE, campusTime, dayKey, validDay, validTime  } = __campusModules["src/lib/dates.ts"];
 const {  academicType  } = __campusModules["src/lib/importance.ts"];
-                                                                         
+                                                   
+                                                                                        
 const {  MAX_CALENDAR_ITEMS, safeUrl  } = __campusModules["src/lib/validation.ts"];
 
-                                                          
+                                                                                
                                                              
 const unescapeText = (text        ) => text.replace(/\\([nN,;\\])/g, (_, value) => /n/i.test(value) ? "\n" : value);
 
 function eventFields(raw        )                             {
   const fields = new Map                       ();
-  const lines = raw.replace(/\r\n|\r/g, "\n").replace(/\n[ \t]/g, "").split("\n");
+  const lines = [...raw.matchAll(/[^\r\n]+(?:(?:\r\n|\r|\n)[ \t][^\r\n]*)*/g)];
   let nested = 0;
-  for (const line of lines.slice(1)) {
+  for (const match of lines.slice(1)) {
+    const quote = match[0];
+    const line = quote.replace(/(?:\r\n|\r|\n)[ \t]/g, "");
     if (/^BEGIN:/i.test(line)) { nested++; continue; }
     if (/^END:/i.test(line)) { if (!nested) break; nested--; continue; }
     if (nested) continue;
     const parts = line.match(/^([A-Z0-9-]+)((?:;(?:"[^"]*"|[^":])*)?):(.*)$/i);
-    if (parts && !fields.has(parts[1].toUpperCase())) fields.set(parts[1].toUpperCase(), { params: parts[2], value: parts[3] });
+    if (parts && !fields.has(parts[1].toUpperCase())) fields.set(parts[1].toUpperCase(), { start: match.index, quote, params: parts[2], value: parts[3] });
   }
   return fields;
 }
@@ -1193,13 +1280,14 @@ function readDate(field                           )                      {
 
 function extractCalendarFile(input             , now = new Date())                {
   const items               = [];
-  const blocks = input.text.split(/(?=^BEGIN:VEVENT[ \t]*(?=[\r\n]|$))/im).slice(1);
-  const cancelled = /^METHOD:CANCEL[ \t]*(?=[\r\n]|$)/im.test(input.text);
+  const blocks = [...input.text.matchAll(/^BEGIN:VEVENT[ \t]*(?=[\r\n]|$)/gim)];
+  const cancelled = /^METHOD:CANCEL[ \t]*(?=[\r\n]|$)/im.exec(input.text.slice(0, blocks[0]?.index ?? input.text.length));
   let unresolved = 0;
   let recurrence = 0;
   let limited = 0;
   let unknownEnd = 0;
-  for (const block of blocks) {
+  for (const [index, marker] of blocks.entries()) {
+    const block = input.text.slice(marker.index, blocks[index + 1]?.index);
     const finalLine = /^END:VEVENT[ \t]*(?=[\r\n]|$)/im.exec(block);
     if (!finalLine) { unresolved++; continue; }
     const raw = block.slice(0, finalLine.index + finalLine[0].length);
@@ -1220,7 +1308,7 @@ function extractCalendarFile(input             , now = new Date())              
     const type = academicType(title) || (assignment ? "homework" : course ? "course_notice" : null);
     const sourceUrl = safeUrl(value("URL")) || input.sourceUrl;
     const hasEnd = end && endDate && (endDate > start.date || endDate === start.date && start.time && end.time && end.time > start.time);
-    items.push({
+    const item             = {
       id: `import-${crypto.randomUUID()}`, title: title.slice(0, 200), summary: (value("DESCRIPTION") || title).slice(0, 1000),
       category: type ? "learning" : "life", kind: assignment ? "deadline" : "event", interests: [],
       date: assignment ? null : start.date, time: assignment ? null : start.time,
@@ -1230,7 +1318,17 @@ function extractCalendarFile(input             , now = new Date())              
       sourceKind: input.sourceKind, sourceName: input.sourceName, sourceUrl, sourceEventId, originalText: raw,
       mode: "local", importedAt: now.toISOString(), reviewState: "unreviewed", completed: false,
       eventStatus: cancelled || /^cancelled$/i.test(value("STATUS")) ? "cancelled" : "scheduled"
+    };
+    const fieldsToCite                            = assignment ? [["deadline", "DTSTART"], ["deadlineTime", "DTSTART"]]
+      : [["date", "DTSTART"], ["time", "DTSTART"], ["endDate", "DTEND"], ["endTime", "DTEND"]];
+    fieldsToCite.push(["location", "LOCATION"]);
+    if (!cancelled && /^(?:cancelled|confirmed)$/i.test(value("STATUS"))) fieldsToCite.push(["eventStatus", "STATUS"]);
+    item.fieldEvidence = fieldsToCite.flatMap(([field, property]) => {
+      const entry = fields.get(property);
+      return entry && item[field] != null ? [{ field, value: item[field] , start: marker.index + entry.start, quote: entry.quote }] : [];
     });
+    if (cancelled) item.fieldEvidence.push({ field: "eventStatus", value: "cancelled", start: cancelled.index, quote: cancelled[0] });
+    items.push(item);
   }
   const warnings = [`Read ${items.length} of ${blocks.length} calendar entries. The original file is saved for review. Times are shown in Eastern time.`];
   if (unresolved) warnings.push(`${unresolved} entries need a title or a readable start date and time zone.`);
@@ -1300,6 +1398,7 @@ return { STORAGE_KEY, LEGACY_KEY, LocalRepository };
 __campusModules["src/lib/messages.ts"] = (() => {
                                                                                
 const {  mergeItems  } = __campusModules["src/lib/validation.ts"];
+const {  bindFieldEvidence  } = __campusModules["src/lib/evidence.ts"];
 
 function newRawMessage(input             , messages              , options                                                                                                      = {}, now = new Date())             {
   const sourceMessageId = options.sourceMessageId?.trim().slice(0, 200) || null;
@@ -1313,7 +1412,8 @@ function newRawMessage(input             , messages              , options      
 function finishImport(data         , rawId        , candidates              ) {
   const raw = data.rawMessages.find(r => r.id === rawId);
   if (!raw) throw new Error("The original must be saved before its details can be added.");
-  const selected = candidates.map(i => ({ ...i, rawMessageIds: [...new Set([...(i.rawMessageIds || []), rawId])], reviewState: "verified"          }));
+  const selected = candidates.map(i => ({ ...i, rawMessageIds: [...new Set([...(i.rawMessageIds || []), rawId])],
+    fieldEvidence: bindFieldEvidence(i, raw), reviewState: "verified"          }));
   const result = mergeItems(data.items, selected);
   const normalized = (s        ) => s.normalize("NFKC").toLowerCase().replace(/[\p{P}\p{S}\s]+/gu, "");
   for (const candidate of selected) {
@@ -1613,6 +1713,48 @@ function simulatedCheck(scenario                    )                  {
 
 return { reconcileSource, SIMULATION_SCENARIOS, simulatedCheck };
 })();
+__campusModules["src/client/field-evidence.ts"] = (() => {
+const {  prettyTime  } = __campusModules["src/lib/dates.ts"];
+const {  evidenceMatches  } = __campusModules["src/lib/evidence.ts"];
+const {  EVIDENCE_FIELDS  } = __campusModules["src/lib/types.ts"];
+                                                                                            
+const {  action, esc  } = __campusModules["src/client/html.ts"];
+
+const labels                                = {
+  date: "Date", time: "Start time", endDate: "End date", endTime: "End time",
+  deadline: "Due date", deadlineTime: "Due time", location: "Location", scope: "Scope", eventStatus: "Status"
+};
+
+function fieldEvidencePanel(item            , messages              , draft = false)         {
+  const expected                  = item.deadline || item.kind === "deadline" ? ["deadline", "deadlineTime"] : ["date", "time"];
+  expected.push("location", "eventStatus");
+  if (["quiz", "exam"].includes(item.academicType || "")) expected.push("scope");
+  const rows = EVIDENCE_FIELDS.map(field => {
+    const entries = (item.fieldEvidence || []).flatMap((entry, index) => {
+      if (entry.field !== field) return [];
+      const raw = messages.find(message => message.id === entry.rawId);
+      return raw && evidenceMatches(entry, raw.originalText) ? [{ entry, raw, index }] : [];
+    });
+    const corrected = item.correctedFields?.includes(field);
+    const value = field === "eventStatus" && item.eventStatus === "scheduled" && !entries.length && !corrected ? null : item[field];
+    if (!value && !entries.length && !expected.includes(field)) return "";
+    const display = value && /time$/i.test(field) ? `${prettyTime(value)} ET` : value;
+    const needsReview = !value || !corrected && !entries.length;
+    return `<div><dt>${labels[field]}</dt><dd>${esc(display || "Unknown")}${needsReview ? '<small class="warning-text">Needs review</small>' : corrected && !entries.length ? '<small>Entered by you</small>' : ""}${entries.map(({ entry, raw, index }) => draft
+      ? `<blockquote>${esc(entry.quote)}</blockquote>`
+      : action("field-evidence", `Source for ${labels[field].toLowerCase()} · ${esc(raw.sourceName)}${raw.sourceVersion ? ` · ${esc(raw.sourceVersion)}` : ""}`, "text-button", `data-id="${esc(item.id)}" data-evidence="${index}"`)).join("")}</dd></div>`;
+  }).join("");
+  return `<section class="field-evidence"><h3>Details &amp; sources</h3><dl>${rows}</dl></section>`;
+}
+
+function citedOriginal(raw            , entry                )         {
+  const text = raw.originalText;
+  if (!entry || !evidenceMatches(entry, text)) return esc(text);
+  return `${esc(text.slice(0, entry.start))}<mark id="source-evidence-quote" tabindex="-1" aria-label="${labels[entry.field]} evidence">${esc(entry.quote)}</mark>${esc(text.slice(entry.start + entry.quote.length))}`;
+}
+
+return { fieldEvidencePanel, citedOriginal };
+})();
 __campusModules["src/client/phase1.ts"] = (() => {
                                                               
                                           
@@ -1624,6 +1766,7 @@ const {  dayKey, daysAway, prettyDay, prettyTime  } = __campusModules["src/lib/d
 const {  evaluateImportance, importantItems, isOverdue, rawForItem  } = __campusModules["src/lib/importance.ts"];
 const {  SIMULATION_SCENARIOS  } = __campusModules["src/lib/reconciliation.ts"];
 const {  safeUrl  } = __campusModules["src/lib/validation.ts"];
+const {  citedOriginal, fieldEvidencePanel  } = __campusModules["src/client/field-evidence.ts"];
 
 function phaseItems(s         )               {
   return s.data.items.filter(i => (!s.hideExamples || i.mode !== "example") && (!s.courseFilter || i.course === s.courseFilter));
@@ -1722,17 +1865,17 @@ function itemFields(item            )         {
 function itemExtra(item            , s         )         {
   const raws = s.data.rawMessages.filter(r => item.rawMessageIds?.includes(r.id));
   const importance = evaluateImportance(rawForItem(item, s.data.rawMessages), item, s.now);
-  return `${badges(item)}<div class="extra-facts"><p><b>Course:</b> ${esc(item.course || "Not provided")} · <b>Scope:</b> ${esc(item.scope || "Not provided")}</p><p><b>Cost:</b> ${esc(item.price || "Unknown")} · <b>Conditions:</b> ${esc(item.conditions || "Not provided")}</p>${item.previousSchedule ? `<p><b>Previous arrangement:</b> ${esc(item.previousSchedule)}</p>` : ""}</div>${importance.important ? `<div class="evidence-box"><h3>Why this is protected</h3><ul>${importance.reasons.map(r => `<li>${esc(r)}</li>`).join("")}</ul>${importance.evidence.map(q => `<blockquote>${esc(q)}</blockquote>`).join("")}</div>` : ""}
+  return `${badges(item)}${fieldEvidencePanel(item, raws)}<div class="extra-facts">${item.course ? `<p><b>Course</b> ${esc(item.course)}</p>` : ""}<p><b>Cost:</b> ${esc(item.price || "Unknown")} · <b>Conditions:</b> ${esc(item.conditions || "Not provided")}</p>${item.previousSchedule ? `<p><b>Previous arrangement:</b> ${esc(item.previousSchedule)}</p>` : ""}</div>${importance.important ? `<div class="evidence-box"><h3>Why this is protected</h3><ul>${importance.reasons.map(r => `<li>${esc(r)}</li>`).join("")}</ul>${importance.evidence.map(q => `<blockquote>${esc(q)}</blockquote>`).join("")}</div>` : ""}
     ${item.relatedItemIds?.length ? `<div class="conflict-box"><h3>Possible different sessions or conflicting arrangements</h3><p>No version was overwritten. Compare originals, confirm the correct details, and mark superseded tasks handled.</p>${item.relatedItemIds.map(id => action("detail", `Compare: ${esc(s.data.items.find(i => i.id === id)?.title || id)}`, "text-button", `data-id="${esc(id)}"`)).join("")}</div>` : ""}
     <div class="source-evidence"><h3>All source records (${raws.length})</h3>${raws.map(r => action("raw", `${esc(r.sourceName)}${r.sourceVersion ? ` · version ${esc(r.sourceVersion)}` : ""} ${icon("arrow", 13)}`, "text-button", `data-id="${esc(r.id)}"`)).join("")}</div>
     <div class="detail-links">${action("edit", "Correct details", "button secondary", `data-id="${esc(item.id)}"`)}${action("verify-item", "Confirm reviewed details", "button secondary", `data-id="${esc(item.id)}"`)}${action("complete", item.completed ? "Reopen item" : "Mark handled", "button secondary", `data-id="${esc(item.id)}"`)}</div><div class="detail-links">${action("more", "More like this", "text-button", `data-id="${esc(item.id)}"`)}${safeUrl(item.registrationUrl) ? `<a class="button secondary" href="${esc(safeUrl(item.registrationUrl))}" target="_blank" rel="noopener noreferrer">Go to registration ${icon("external", 14)}</a>` : ""}</div>`;
 }
-function rawDialog(raw            , s         )         {
+function rawDialog(raw            , s         , modal                                            )         {
   const importance = evaluateImportance(raw);
   const previous               = []; let id = raw.previousVersionId;
   const seen = new Set([raw.id]);
   while (id && !seen.has(id) && previous.length < 30) { seen.add(id); const r = s.data.rawMessages.find(r => r.id === id); if (!r) break; previous.push(r); id = r.previousVersionId; }
-  return `<div class="modal-eyebrow">SAVED ORIGINAL · ${esc(raw.status.replaceAll("_", " "))}</div><h2 id="dialog-title">${esc(raw.sourceName)}</h2><p class="module-note">Captured ${esc(raw.capturedAt)}${raw.sourceMessageId ? ` · Source ID ${esc(raw.sourceMessageId)}` : ""}${raw.sourceVersion ? ` · Version ${esc(raw.sourceVersion)}` : ""}</p>${raw.error ? `<p class="form-error">${esc(raw.error)}</p>` : ""}${importance.important ? `<div class="evidence-box">${importance.reasons.map(r => `<p>${esc(r)}</p>`).join("")}${importance.evidence.map(q => `<blockquote>${esc(q)}</blockquote>`).join("")}</div>` : ""}<pre class="original-text raw-full">${esc(raw.originalText)}</pre>
+  return `<div class="modal-eyebrow">SAVED ORIGINAL · ${esc(raw.status.replaceAll("_", " "))}</div><h2 id="dialog-title">${esc(raw.sourceName)}</h2><p class="module-note">Captured ${esc(raw.capturedAt)}${raw.sourceMessageId ? ` · Source ID ${esc(raw.sourceMessageId)}` : ""}${raw.sourceVersion ? ` · Version ${esc(raw.sourceVersion)}` : ""}</p>${raw.error ? `<p class="form-error">${esc(raw.error)}</p>` : ""}${importance.important ? `<div class="evidence-box">${importance.reasons.map(r => `<p>${esc(r)}</p>`).join("")}${importance.evidence.map(q => `<blockquote>${esc(q)}</blockquote>`).join("")}</div>` : ""}<pre class="original-text raw-full">${citedOriginal(raw, modal.evidence)}</pre>${modal.returnId ? action("detail", "Back to notice", "button secondary", `data-id="${esc(modal.returnId)}"`) : ""}
     ${raw.attachments.length ? `<h3>Attachment coverage</h3>${raw.attachments.map(a => `<p class="module-note">${esc(a.name)} · ${esc(a.status)}</p>${a.status === "parsed" ? `<pre class="original-text">${esc(a.text)}</pre>` : ""}`).join("")}` : '<p class="module-note">No attachment content supplied. Only the saved text is covered.</p>'}
     <div class="detail-links">${action("retry-raw", "Extract / retry from original", "button primary", `data-id="${esc(raw.id)}"`)}${action("new-version", "Add an updated version", "button secondary", `data-id="${esc(raw.id)}"`)}</div><div class="detail-links">${action("ack-raw", raw.attention === "acknowledged" ? "Reopen review" : "Acknowledge original", "text-button", `data-id="${esc(raw.id)}"`)}${action("defer-raw", "Defer for an hour", "text-button", `data-id="${esc(raw.id)}"`)}</div>${raw.snoozedUntil ? `<p class="module-note">Deferred until ${esc(raw.snoozedUntil)}. No notification is scheduled; protected items remain visible.</p>` : ""}
     <h3 class="original-heading">Derived items</h3>${raw.itemIds.map(id => action("detail", `${esc(s.data.items.find(i => i.id === id)?.title || id)} ${icon("arrow", 14)}`, "text-button", `data-id="${esc(id)}"`)).join("") || '<p class="module-note">No confirmed derived items. The original remains saved.</p>'}
@@ -1740,7 +1883,7 @@ function rawDialog(raw            , s         )         {
 }
 function phaseModal(s         )                {
   const m = s.modal;
-  if (m?.type === "raw") { const r = s.data.rawMessages.find(r => r.id === m.id); return r ? rawDialog(r, s) : '<h2 id="dialog-title">Original not found.</h2>'; }
+  if (m?.type === "raw") { const r = s.data.rawMessages.find(r => r.id === m.id); return r ? rawDialog(r, s, m) : '<h2 id="dialog-title">Original not found.</h2>'; }
   if (m?.type === "edit") return `<div class="modal-eyebrow">MANUAL CORRECTION · ORIGINAL PRESERVED</div><h2 id="dialog-title">Check the details.</h2><p class="module-note">Use the original source. Blank means unknown. Correcting fields does not change the saved original or other versions.</p>${itemFields(m.item)}${m.error ? `<p class="form-error">${esc(m.error)}</p>` : ""}<div class="dialog-actions">${action("close-modal", "Cancel", "button secondary")}${action("save-edit", "Save reviewed details", "button primary")}</div>`;
   if (m?.type === "ics") return `<div class="modal-eyebrow">ONE-TIME CALENDAR EXPORT</div><h2 id="dialog-title">Review ${m.count} selected item(s).</h2><p class="module-note">The file contains titles, times, locations and source references. It excludes private message text and grades. Import it yourself into Google, Outlook, or Apple Calendar; later changes do not automatically sync.</p><pre id="ics-preview" class="original-text raw-full">${esc(m.text)}</pre><div class="dialog-actions">${action("close-modal", "Back", "button secondary")}${action("download-ics", `${icon("download", 15)} Download .ics`, "button primary")}</div>`;
   return null;
@@ -2090,6 +2233,7 @@ const {  esc: escapeHTML, action  } = __campusModules["src/client/html.ts"];
 const {  activityPage, noticesPage, gradesPage, profilePanel, itemFields, itemExtra, phaseModal  } = __campusModules["src/client/phase1.ts"];
 const {  assistant, calendarBoard, coursework, activityDeck, plannerDashboard, plannerModal  } = __campusModules["src/client/planner-ui.ts"];
 const {  preferenceQuiz  } = __campusModules["src/client/preference-quiz.ts"];
+const {  fieldEvidencePanel  } = __campusModules["src/client/field-evidence.ts"];
 function esc(value         )         { return escapeHTML(value); }
 
 const sourceIcon = (i            ) => i.sourceKind === "email" ? "mail" : i.sourceKind === "groupme" ? "people" : "globe";
@@ -2178,7 +2322,7 @@ function preferences(s         )         {
 function importDialog(m             , s         )         {
   const calendar = isCalendarText(m.form.text);
   if (m.stage === "preview") return `<div class="modal-eyebrow">ONE LAST LOOK</div><h2 id="dialog-title">Make it yours.</h2><p class="muted">${calendar ? "Review the items you want to add to Calendar and Coursework." : "The original is saved independently. Review and correct details before confirming them."}</p><div class="extraction-notice">${icon("info", 18)}<div><b>${calendar ? "Calendar file" : m.mode === "ai" ? "AI extraction" : "Local, rule-based extraction"}</b><p>${esc(m.warnings.join(" "))}</p></div></div>
-    <div class="preview-items">${m.items.map(i => `<div class="preview-item"><input type="checkbox" aria-label="Include notice" data-preview-id="${esc(i.id)}" ${m.selected.includes(i.id) ? "checked" : ""} /><div><strong>${esc(i.title)}</strong><span>${i.category === "learning" ? "Learning" : "Life"} · ${esc(prettyDay(i.deadline || i.date, s.now))}${i.deadline ? " · Due" : ""}${i.deadlineTime || i.time ? ` · ${prettyTime(i.deadlineTime || i.time)} ET` : ""}${i.eventStatus === "cancelled" ? " · Cancelled" : ""}</span><p>${esc(i.summary)}</p>${!i.date && !i.deadline ? '<small class="missing-detail">Date unknown — kept as an announcement.</small>' : ""}<small>${esc(i.location || "Location not provided")}</small><details class="candidate-edit"><summary>Review / correct extracted fields</summary>${itemFields(i)}</details></div></div>`).join("") || '<p class="empty-small">No derived items were found. The original remains available in All notices; you can retry or correct the source text.</p>'}</div>${m.error ? `<p class="form-error" role="alert">${esc(m.error)}</p>` : ""}<div class="dialog-actions">${action("import-back", "Back to text", "button secondary")}${action("confirm-import", `Add ${m.selected.length} ${m.selected.length === 1 ? "notice" : "notices"}`, "button primary", m.selected.length ? "" : "disabled")}</div>`;
+    <div class="preview-items">${m.items.map(i => `<div class="preview-item"><input type="checkbox" aria-label="Include notice" data-preview-id="${esc(i.id)}" ${m.selected.includes(i.id) ? "checked" : ""} /><div><strong>${esc(i.title)}</strong><span>${i.category === "learning" ? "Learning" : "Life"} · ${esc(prettyDay(i.deadline || i.date, s.now))}${i.deadline ? " · Due" : ""}${i.deadlineTime || i.time ? ` · ${prettyTime(i.deadlineTime || i.time)} ET` : ""}${i.eventStatus === "cancelled" ? " · Cancelled" : ""}</span><p>${esc(i.summary)}</p>${!i.date && !i.deadline ? '<small class="missing-detail">Date unknown — kept as an announcement.</small>' : ""}<details class="candidate-edit"><summary>Source evidence</summary>${fieldEvidencePanel(i, s.data.rawMessages, true)}</details><details class="candidate-edit"><summary>Review / correct extracted fields</summary>${itemFields(i)}</details></div></div>`).join("") || '<p class="empty-small">No derived items were found. The original remains available in All notices; you can retry or correct the source text.</p>'}</div>${m.error ? `<p class="form-error" role="alert">${esc(m.error)}</p>` : ""}<div class="dialog-actions">${action("import-back", "Back to text", "button secondary")}${action("confirm-import", `Add ${m.selected.length} ${m.selected.length === 1 ? "notice" : "notices"}`, "button primary", m.selected.length ? "" : "disabled")}</div>`;
   return `<div class="modal-eyebrow">A LITTLE LESS COPY & PASTE</div><h2 id="dialog-title">Give that notice a home.</h2><p class="muted">Paste a notice or open a calendar file.</p>
     <form id="import-form"><div class="form-row"><label>Source type<select name="sourceKind"><option value="email" ${m.form.sourceKind === "email" ? "selected" : ""}>Email</option><option value="groupme" ${m.form.sourceKind === "groupme" ? "selected" : ""}>Group message</option><option value="announcement" ${m.form.sourceKind === "announcement" ? "selected" : ""}>Campus announcement</option></select></label><label>Source name<input name="sourceName" maxlength="100" placeholder="e.g. Engineering newsletter" value="${esc(m.form.sourceName)}" /></label></div>
     <label>Original notice<textarea id="notice-text" name="text" rows="8" minlength="10" maxlength="${MAX_CALENDAR_CHARS}" required placeholder="Paste the full notice here…\n\nFor local extraction, use:\nTitle: Sensor workshop\nDate: 2026-11-18\nTime: 6 PM\nLocation: Room 101">${esc(m.form.text)}</textarea></label>
@@ -2236,8 +2380,9 @@ return { esc, visibleItems, renderApp, exampleNotice };
 __campusModules["src/client/mount.ts"] = (() => {
 const {  createDemoData  } = __campusModules["src/lib/demo.ts"];
 const {  dayKey, validDay  } = __campusModules["src/lib/dates.ts"];
-const {  INTERESTS  } = __campusModules["src/lib/types.ts"];
-                                                                                                           
+const {  EVIDENCE_FIELDS, INTERESTS  } = __campusModules["src/lib/types.ts"];
+const {  bindFieldEvidence, evidenceMatches  } = __campusModules["src/lib/evidence.ts"];
+                                                                                                                          
 const {  isCalendarText, MAX_CALENDAR_CHARS, MAX_CALENDAR_ITEMS, MAX_NOTICE_CHARS, normalizePreferences, validateImport, validateItem  } = __campusModules["src/lib/validation.ts"];
 const {  extractCalendarFile  } = __campusModules["src/lib/calendar-import.ts"];
 const {  LocalRepository  } = __campusModules["src/lib/repository.ts"];
@@ -2590,6 +2735,11 @@ function mountCampusApp(root             , transport                  = serverTr
     }
     else if (action === "reset-preferences") { const old = s.data.preferences; const activityMode = s.data.planner.activityMode; const preferenceStep = s.preferenceStep; s.preferenceStep = undefined; s.data.preferences = normalizePreferences(null); s.data.planner.activityMode = "focus"; persist(); toast("Default preferences restored", () => { s.data.preferences = old; s.data.planner.activityMode = activityMode; s.preferenceStep = preferenceStep; persist(); }); }
     else if (action === "raw") s.modal = { type: "raw", id };
+    else if (action === "field-evidence" && item) {
+      const evidence = item.fieldEvidence?.[Number(target.dataset.evidence)];
+      const raw = evidence && s.data.rawMessages.find(message => message.id === evidence.rawId);
+      if (raw && evidenceMatches(evidence, raw.originalText)) s.modal = { type: "raw", id: raw.id, evidence, returnId: item.id };
+    }
     else if (action === "edit" && item) s.modal = { type: "edit", item: { ...item }, error: "" };
     else if (action === "verify-item" && item) { item.reviewState = "verified"; persist(); toast("Details marked reviewed."); }
     else if (action === "save-edit" && s.modal?.type === "edit") { const valid = validateItem(s.modal.item); if (!valid) s.modal.error = "Please check the title, dates and times."; else { valid.reviewState = "verified"; valid.revision = (valid.revision || 0) + 1; s.data.items = s.data.items.map(i => i.id === valid.id ? valid : i); persist(); s.modal = { type: "detail", id: valid.id }; } }
@@ -2600,12 +2750,29 @@ function mountCampusApp(root             , transport                  = serverTr
     else if (action === "grade-add") { s.data.gradeBook.entries.push({ id: crypto.randomUUID(), name: "New assessment", weight: null, actual: null }); persist(); }
     else if (action === "grade-remove") { s.data.gradeBook.entries = s.data.gradeBook.entries.filter(e => e.id !== id); persist(); }
     render(); if (addition) animateAddition(addition.item, addition.from);
+    if (action === "field-evidence") {
+      const quote = root.querySelector             ("#source-evidence-quote");
+      quote?.focus();
+      quote?.scrollIntoView?.({ block: "center" });
+    }
     if (["scenario-answer", "scenario-step", "scenario-edit"].includes(action || "")) root.querySelector             ("#choice-title")?.focus({ preventScroll: true });
     if (action === "assistant-toggle" && s.assistantOpen) root.querySelector             ("#assistant-input")?.focus();
     if (action === "activity-mode") root.querySelector             (`.mode-button[data-mode="${s.data.planner.activityMode}"]`)?.focus({ preventScroll: true });
     if (action === "navigate") root.querySelector(".page-content")?.classList.add("view-enter");
   }
-  function updateItemField(t                                      ) { const m = s.modal; const item = m?.type === "edit" ? m.item : m?.type === "import" ? m.items.find(i => i.id === t.dataset.editItem) : null; if (item && t.dataset.itemField) (item                                      )[t.dataset.itemField] = t.value || (t.dataset.itemField === "title" ? "" : null); }
+  function updateItemField(t                                      ) {
+    const m = s.modal;
+    const item = m?.type === "edit" ? m.item : m?.type === "import" ? m.items.find(i => i.id === t.dataset.editItem) : null;
+    const field = t.dataset.itemField;
+    if (!item || !field) return;
+    const value = t.value || (field === "title" ? "" : null);
+    const fields = item                                      ;
+    if (fields[field] === value) return;
+    fields[field] = value;
+    if (EVIDENCE_FIELDS.includes(field                 )) {
+      item.correctedFields = [...new Set([...(item.correctedFields || []), field                 ])];
+    }
+  }
   function onInput(event       ) {
     const t = event.target                    ;
     if (t.id === "campus-search") { s.query = t.value; render(); }
@@ -2684,7 +2851,7 @@ function mountCampusApp(root             , transport                  = serverTr
       if (disposed || s.modal !== m) return;
       if (!Array.isArray(result.items) || result.items.length > (calendar ? MAX_CALENDAR_ITEMS : 12)) throw new Error("The extraction response was invalid.");
       const checked = result.items.map(validateItem); if (checked.some(i => !i)) throw new Error("The response included invalid details. Your original is saved; please retry.");
-      m.items = (checked                ).map(i => ({ ...i, originalText: calendar ? i.originalText : m.form.text, sourceName: m.form.sourceName, sourceUrl: m.form.sourceUrl || i.sourceUrl, rawMessageIds: [raw.id], ...(m.example ? { mode: "example"          } : {}) }));
+      m.items = (checked                ).map(i => ({ ...i, originalText: calendar ? i.originalText : m.form.text, sourceName: m.form.sourceName, sourceUrl: m.form.sourceUrl || i.sourceUrl, rawMessageIds: [raw.id], fieldEvidence: bindFieldEvidence(i, raw), ...(m.example ? { mode: "example"          } : {}) }));
       m.selected = m.items.map(i => i.id); m.mode = result.mode === "ai" ? "ai" : "local"; m.warnings = Array.isArray(result.warnings) ? result.warnings.filter(i => typeof i === "string") : []; m.stage = "preview"; raw.status = m.items.length ? "needs_review" : "empty"; persist();
     } catch (error) { raw.status = "failed"; raw.error = error instanceof Error && error.name !== "AbortError" ? error.message : "Extraction timed out. Please try again."; persist(); if (!disposed && s.modal === m) m.error = raw.error; }
     finally { clearTimeout(timeout); timers.delete(timeout); m.busy = false; if (request === currentRequest) request = null; render(); }
@@ -2720,6 +2887,8 @@ __campusModules["src/server/connectors/manual.ts"] = (() => {
 const {  validDay, validTime  } = __campusModules["src/lib/dates.ts"];
 const {  safeUrl  } = __campusModules["src/lib/validation.ts"];
 const {  academicType  } = __campusModules["src/lib/importance.ts"];
+const {  isUnknownFact, labeledField, noticeBlocks  } = __campusModules["src/lib/evidence.ts"];
+                                                        
 
 const TAG_RULES                       = [
   ["Engineering", /engineer|sensor|microcontroller|hardware|robot|embedded|breadboard|电路|工程|传感器/i],
@@ -2741,9 +2910,9 @@ function parseTime(text                    )                {
   return validTime(result) ? result : null;
 }
 function extractLocal(input             , now = new Date())               {
-  return input.text.split(/\n\s*-{3,}\s*\n/).filter(s => s.trim()).slice(0, 12).map((raw, index) => {
+  return noticeBlocks(input.text).slice(0, 12).map(({ quote: raw, start }, index) => {
     const lines = raw.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-    const field = (label        ) => lines.find(s => new RegExp(`^(?:${label})\\s*[:：]`, "i").test(s))?.replace(/^[^:：]*[:：]\s*/, "");
+    const field = (label        ) => labeledField(raw, label)?.value;
     const title = (field("title|subject|标题|主题") || lines[0] || "Imported notice").slice(0, 160);
     const content = lines.filter(s => !/^(title|subject|date|time|location|deadline|deadline time|url|link|标题|主题|日期|时间|地点|截止日期)\s*[:：]/i.test(s)).join(" ");
     const interests = TAG_RULES.filter(([, pattern]) => pattern.test(raw)).map(([tag]) => tag);
@@ -2754,19 +2923,21 @@ function extractLocal(input             , now = new Date())               {
     const dayFrom = (text                    ) => { const day = text?.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0]; return validDay(day) ? day : null; };
     const date = dayFrom(dateText);
     const deadline = dayFrom(deadlineText);
-    return {
+    const location = field("location|venue|地点");
+    const scope = field("scope|coverage|考试范围|范围");
+    const item             = {
       id: `import-${crypto.randomUUID()}`, title, summary: (content || title).slice(0, 320),
       category: life ? "life" : "learning",
       kind: deadline ? "deadline" : /apply|application|internship|scholarship|招募|申请/.test(raw.toLowerCase()) ? "opportunity" : date ? "event" : "announcement",
       interests, date, time: date ? parseTime(field("time|时间")) : null,
       deadline, deadlineTime: deadline ? parseTime(field("deadline time|截止时间")) : null,
-      location: field("location|venue|地点")?.slice(0, 200) || null,
+      location: location && !isUnknownFact(location) ? location.slice(0, 200) : null,
       sourceKind: input.sourceKind, sourceName: input.sourceName,
       sourceUrl: input.sourceUrl || safeUrl(field("url|link|链接")), originalText: raw.trim(),
       mode: "local", importedAt: new Date(now.getTime() + index).toISOString()
       , course: field("course|课程")?.slice(0, 100) || null,
       academicType: academicType(raw) || (field("course|课程") ? "course_notice" : null),
-      scope: field("scope|coverage|考试范围|范围") || null,
+      scope: scope && !isUnknownFact(scope) ? scope.slice(0, 1000) : null,
       price: field("price|cost|费用|价格") || null,
       conditions: field("conditions|requirements|报名条件|要求") || null,
       registrationUrl: safeUrl(field("registration|register|报名链接")),
@@ -2776,6 +2947,15 @@ function extractLocal(input             , now = new Date())               {
       eventStatus: /^(cancelled|canceled|取消)$/i.test(field("status|状态") || "") ? "cancelled" : /^(rescheduled|moved|改期)$/i.test(field("status|状态") || "") ? "rescheduled" : "scheduled",
       aiImportant: false, reviewState: "unreviewed", completed: false
     };
+    const labels                                = { date: "date|日期", time: "time|时间", endDate: "end date|结束日期",
+      endTime: "end time|结束时间", deadline: "deadline|截止日期", deadlineTime: "deadline time|截止时间",
+      location: "location|venue|地点", scope: "scope|coverage|考试范围|范围", eventStatus: "status|状态" };
+    item.fieldEvidence = (Object.keys(labels)                   ).flatMap(key => {
+      const source = labeledField(raw, labels[key]);
+      if (!source || key === "eventStatus" && !/^(?:scheduled|rescheduled|moved|cancelled|canceled|正常|取消|改期)$/i.test(source.value)) return [];
+      return [{ field: key, value: item[key] ?? null, start: start + source.start, quote: source.quote }];
+    });
+    return item;
   });
 }
 

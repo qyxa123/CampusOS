@@ -129,3 +129,15 @@ configured API key.
 All 49 core/API tests and 24 packaged DOM tests passed. The offline preview,
 TypeScript check and Webpack production build passed. Turbopack's temporary
 build worker could not bind a local port in this environment.
+
+## Local handoff baseline and field evidence
+
+On 2026-11-23, the desktop checkout at `8b71c85` passed 49 core/API tests,
+24 DOM tests, `npm run typecheck`, `npm run preview:build`, and the default
+Turbopack `npm run build` on macOS with Node.js 25.2.1. The HTTP preview served
+the same-origin status endpoint on loopback and reported AI unconfigured.
+
+Phase P0-1 passed 51 core/API tests and 25 DOM tests. They cover exact bilingual
+and folded iCalendar excerpts, retention of the saved source version, unknown
+fields, and opening the highlighted location in the original with keyboard
+focus. Changes entered by the user do not inherit a citation for a prior value.

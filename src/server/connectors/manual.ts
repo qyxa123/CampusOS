@@ -2,6 +2,8 @@ import type { CampusItem, ImportInput, Interest } from "../../lib/types.ts";
 import { validDay, validTime } from "../../lib/dates.ts";
 import { safeUrl } from "../../lib/validation.ts";
 import { academicType } from "../../lib/importance.ts";
+import { isUnknownFact, labeledField, noticeBlocks } from "../../lib/evidence.ts";
+import type { EvidenceField } from "../../lib/types.ts";
 
 const TAG_RULES: [Interest, RegExp][] = [
   ["Engineering", /engineer|sensor|microcontroller|hardware|robot|embedded|breadboard|电路|工程|传感器/i],
@@ -23,9 +25,9 @@ export function parseTime(text: string | undefined): string | null {
   return validTime(result) ? result : null;
 }
 export function extractLocal(input: ImportInput, now = new Date()): CampusItem[] {
-  return input.text.split(/\n\s*-{3,}\s*\n/).filter(s => s.trim()).slice(0, 12).map((raw, index) => {
+  return noticeBlocks(input.text).slice(0, 12).map(({ quote: raw, start }, index) => {
     const lines = raw.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-    const field = (label: string) => lines.find(s => new RegExp(`^(?:${label})\\s*[:：]`, "i").test(s))?.replace(/^[^:：]*[:：]\s*/, "");
+    const field = (label: string) => labeledField(raw, label)?.value;
     const title = (field("title|subject|标题|主题") || lines[0] || "Imported notice").slice(0, 160);
     const content = lines.filter(s => !/^(title|subject|date|time|location|deadline|deadline time|url|link|标题|主题|日期|时间|地点|截止日期)\s*[:：]/i.test(s)).join(" ");
     const interests = TAG_RULES.filter(([, pattern]) => pattern.test(raw)).map(([tag]) => tag);
@@ -36,19 +38,21 @@ export function extractLocal(input: ImportInput, now = new Date()): CampusItem[]
     const dayFrom = (text: string | undefined) => { const day = text?.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0]; return validDay(day) ? day : null; };
     const date = dayFrom(dateText);
     const deadline = dayFrom(deadlineText);
-    return {
+    const location = field("location|venue|地点");
+    const scope = field("scope|coverage|考试范围|范围");
+    const item: CampusItem = {
       id: `import-${crypto.randomUUID()}`, title, summary: (content || title).slice(0, 320),
       category: life ? "life" : "learning",
       kind: deadline ? "deadline" : /apply|application|internship|scholarship|招募|申请/.test(raw.toLowerCase()) ? "opportunity" : date ? "event" : "announcement",
       interests, date, time: date ? parseTime(field("time|时间")) : null,
       deadline, deadlineTime: deadline ? parseTime(field("deadline time|截止时间")) : null,
-      location: field("location|venue|地点")?.slice(0, 200) || null,
+      location: location && !isUnknownFact(location) ? location.slice(0, 200) : null,
       sourceKind: input.sourceKind, sourceName: input.sourceName,
       sourceUrl: input.sourceUrl || safeUrl(field("url|link|链接")), originalText: raw.trim(),
       mode: "local", importedAt: new Date(now.getTime() + index).toISOString()
       , course: field("course|课程")?.slice(0, 100) || null,
       academicType: academicType(raw) || (field("course|课程") ? "course_notice" : null),
-      scope: field("scope|coverage|考试范围|范围") || null,
+      scope: scope && !isUnknownFact(scope) ? scope.slice(0, 1000) : null,
       price: field("price|cost|费用|价格") || null,
       conditions: field("conditions|requirements|报名条件|要求") || null,
       registrationUrl: safeUrl(field("registration|register|报名链接")),
@@ -58,5 +62,14 @@ export function extractLocal(input: ImportInput, now = new Date()): CampusItem[]
       eventStatus: /^(cancelled|canceled|取消)$/i.test(field("status|状态") || "") ? "cancelled" : /^(rescheduled|moved|改期)$/i.test(field("status|状态") || "") ? "rescheduled" : "scheduled",
       aiImportant: false, reviewState: "unreviewed", completed: false
     };
+    const labels: Record<EvidenceField, string> = { date: "date|日期", time: "time|时间", endDate: "end date|结束日期",
+      endTime: "end time|结束时间", deadline: "deadline|截止日期", deadlineTime: "deadline time|截止时间",
+      location: "location|venue|地点", scope: "scope|coverage|考试范围|范围", eventStatus: "status|状态" };
+    item.fieldEvidence = (Object.keys(labels) as EvidenceField[]).flatMap(key => {
+      const source = labeledField(raw, labels[key]);
+      if (!source || key === "eventStatus" && !/^(?:scheduled|rescheduled|moved|cancelled|canceled|正常|取消|改期)$/i.test(source.value)) return [];
+      return [{ field: key, value: item[key] ?? null, start: start + source.start, quote: source.quote }];
+    });
+    return item;
   });
 }

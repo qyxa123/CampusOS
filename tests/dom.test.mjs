@@ -490,3 +490,21 @@ test("the weekend scenario answers in Chinese using fictional schedule evidence"
     assert.deepEqual(ui.errors, []);
   } finally { ui.close(); }
 });
+
+test("saved field evidence opens the highlighted excerpt and returns to the notice", async () => {
+  const ui = await open();
+  try {
+    await importNotice(ui, "Title: Evidence quiz\nCourse: TEST 101\nDate: 2099-12-01\nTime: 6 PM\nLocation: TBD\nScope: Chapters 1–3\nStatus: cancelled", "Instructor bulletin");
+    const item = ui.data().items.find(row => row.title === "Evidence quiz");
+    ui.click(`[data-action="detail"][data-id="${item.id}"]`);
+    const fields = [...ui.doc.querySelectorAll(".field-evidence dl>div")];
+    assert.match(fields.find(row => row.querySelector("dt").textContent === "Location").textContent, /Unknown.*Needs review/);
+    const scopeLink = [...ui.doc.querySelectorAll('[data-action="field-evidence"]')].find(button => button.textContent.includes("scope"));
+    scopeLink.click();
+    assert.equal(ui.doc.querySelector("#source-evidence-quote").textContent, "Scope: Chapters 1–3");
+    assert.equal(ui.doc.activeElement.id, "source-evidence-quote");
+    assert.match(ui.doc.querySelector(".raw-full").textContent, /Location: TBD/);
+    ui.click('#app-dialog [data-action="detail"]');
+    assert.match(ui.doc.querySelector("#dialog-title").textContent, /Evidence quiz/);
+  } finally { ui.close(); }
+});

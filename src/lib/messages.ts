@@ -1,5 +1,6 @@
 import type { AppData, CampusItem, ImportInput, RawMessage } from "./types.ts";
 import { mergeItems } from "./validation.ts";
+import { bindFieldEvidence } from "./evidence.ts";
 
 export function newRawMessage(input: ImportInput, messages: RawMessage[], options: { example?: boolean; sourceMessageId?: string; sourceVersion?: string; previousVersionId?: string } = {}, now = new Date()): RawMessage {
   const sourceMessageId = options.sourceMessageId?.trim().slice(0, 200) || null;
@@ -13,7 +14,8 @@ export function newRawMessage(input: ImportInput, messages: RawMessage[], option
 export function finishImport(data: AppData, rawId: string, candidates: CampusItem[]) {
   const raw = data.rawMessages.find(r => r.id === rawId);
   if (!raw) throw new Error("The original must be saved before its details can be added.");
-  const selected = candidates.map(i => ({ ...i, rawMessageIds: [...new Set([...(i.rawMessageIds || []), rawId])], reviewState: "verified" as const }));
+  const selected = candidates.map(i => ({ ...i, rawMessageIds: [...new Set([...(i.rawMessageIds || []), rawId])],
+    fieldEvidence: bindFieldEvidence(i, raw), reviewState: "verified" as const }));
   const result = mergeItems(data.items, selected);
   const normalized = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[\p{P}\p{S}\s]+/gu, "");
   for (const candidate of selected) {
