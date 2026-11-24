@@ -16,6 +16,9 @@ export interface CampusItem {
   time: string | null;
   deadline: string | null;
   deadlineTime: string | null;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  dueAt?: string | null;
   location: string | null;
   sourceKind: SourceKind;
   sourceName: string;

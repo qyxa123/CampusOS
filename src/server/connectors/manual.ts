@@ -50,6 +50,7 @@ export function extractLocal(input: ImportInput, now = new Date()): CampusItem[]
       kind: deadline ? "deadline" : /apply|application|internship|scholarship|招募|申请/.test(raw.toLowerCase()) ? "opportunity" : date ? "event" : "announcement",
       interests, date, time: schedule.time?.value ?? null,
       deadline, deadlineTime: schedule.deadlineTime?.value ?? null,
+      startsAt: schedule.time?.instant, endsAt: schedule.endTime?.instant, dueAt: schedule.deadlineTime?.instant,
       location: location && !isUnknownFact(location.value.replace(/^the\s+/i, "")) ? location.value.slice(0, 200) : null,
       sourceKind: input.sourceKind, sourceName: input.sourceName,
       sourceUrl: input.sourceUrl || safeUrl(field("url|link|链接")), originalText: raw.trim(),

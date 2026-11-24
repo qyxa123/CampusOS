@@ -20,8 +20,11 @@ npm run preview:build
 
 ## 当前可用功能
 
-- PSU 海军蓝／白色界面，左侧可收起。Calendar、Coursework、Activity 各自独立一页，默认打开 Calendar；其他工具收进 More。
-- 日历滚动显示未来 21 天，可切换周、查看当天详情和手动添加安排。课程、考试、截止事项直接显示；活动在主动添加后显示。
+- PSU 海军蓝／白色界面，左侧可收起。默认打开 Dashboard，集中显示重要变更和本周安排；Calendar、Coursework、Activity 各有独立页面，其他工具在 More 菜单。
+- 日历滚动显示未来 21 天，可切换周、按课程和类型筛选、查看当天详情和手动添加安排。课程、考试、截止事项直接显示；活动在主动添加后显示。
+- 课程通知先保存到 All notices。日期、时间、地点、考试范围和变更状态可打开原文中的具体依据。同一事项的变更可比较前后安排，确认后更新 Dashboard、Coursework 和 Calendar，原安排保留在 Schedule history。
+- Calendar 的 **Export selected notices (.ics)** 可预览并下载选定的事项。时刻明确的条目按 UTC 编码；仅日期条目按全天导出。时刻存疑、变更待确认的条目会提示核对。
+- Coursework 可进入 Grade What-if。用实际成绩、各项权重和单独的假设来计算目标分数。
 - 作业和考试显示下一场考试／小测提醒；逾期作业保留到标记完成，支持撤销。
 - Activity 支持 Focus 单卡翻页和 Grid 六卡总览：桌面三列两行，更多活动向下滚动；点小卡可展开。Focus 添加或跳过后翻到下一张，Grid 保持卡片位置，已添加状态和浏览模式可持久化。添加时有飞向日历的动画，遵循减少动画偏好。
 - 活动保留原文和来源颜色，示例配图标注 Example，真实导入无照片时使用中性封面。有原始报名链接时显示 RSVP 提示，在新标签页打开；添加日历不代表报名成功。
@@ -60,7 +63,7 @@ Bring a microcontroller and an idea you want to try.
 在网络可以访问 npm 时执行：
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
@@ -71,6 +74,8 @@ npm run typecheck
 npm test
 npm run test:dom
 npm run build
+npm run test:browser
+npm run evaluate:notices
 ```
 
 另提供不依赖第三方包的 HTTP 预览（同一套 UI 和 API）：
@@ -79,7 +84,18 @@ npm run build
 npm run preview:local
 ```
 
-Node.js 25.2.1 上已安装依赖并生成真实的 `package-lock.json`。已通过 **45 项核心/API/日历测试、22 项 DOM 交互测试、完整 TypeScript 检查和 Next.js 生产构建**，并成功生成离线预览。真实浏览器已检查学生案例的活动卡片与讲座／攀岩冲突提示；此前已检查 PSU 界面的三页导航、单卡／六卡切换、添加后翻页、日历入项与撤销，旧版另有 390px 窄屏和助手预览检查；真实 AI、语音识别服务和校外报名流程未调用。具体验证记录见 `docs/VALIDATION.md`。
+浏览器测试默认使用已安装的 Chrome。也可以通过 `CAMPUSOS_CHROMIUM_EXECUTABLE` 指定 Chromium 可执行文件。它启动本地 Next.js 生产版，使用独立浏览器上下文与虚构数据，下载结果保存在 `test-results/`。验证结果和真实日历客户端的复现步骤见 `docs/VALIDATION.md`。
+
+## 复现课程改期
+
+在独立浏览器配置中运行应用。通过 **Import** 导入两条通知，每次勾选 **Mark as a fictional example**。在 **Course, section & source publication** 填课程 `DEMO 101`、section `001` 和时区 `America/New_York`。
+
+| 来源 | 发布时间 | 粘贴原文 |
+| --- | --- | --- |
+| 原通知 | 2026-12-04 10:00 | `Quiz 3 for Section 001 is Monday, December 14, at 6:00 p.m. in Room 210.` |
+| 改期通知 | 2026-12-07 09:00 | `Quiz 3 for Section 001 moved to Friday, December 11, at 7:00 p.m. The room is TBD.` |
+
+在 Dashboard 点 **Review change**，核对两条原文并确认。刷新后可在 Coursework 与 Calendar 查看 12 月 11 日 19:00 的安排，旧教室在 **Schedule history**。打开 Calendar 的导出区，选中 Quiz 预览并保存。浏览器测试把应用时间固定在 2026-12-09，便于重复观察同一日历窗口。更多样本见 `tests/fixtures/notice-evaluation.json`。
 
 ## 可选 AI 提取与行程建议
 
@@ -87,7 +103,7 @@ Node.js 25.2.1 上已安装依赖并生成真实的 `package-lock.json`。已通
 2. 启动 `npm run dev` 或 `npm run preview:local`。
 3. 在导入时勾选 **Use AI extraction**，或在 Compass 中勾选 **Use AI** 后发送行程问题。
 
-调用发生在服务端，使用 Responses API、严格 JSON Schema、运行时字段校验，以及 `store: false`。模型提取的字段可通过原文人工复核。密钥保存在服务端。离线预览和未配置密钥的版本使用明确标识的本地提取及行程检查。
+服务端使用 Responses API、严格 JSON Schema 和 `store: false`。提取时保留本地规则的字段与重要性，模型可以补充重要性信号。输出的关键字段须有可核对的原文依据。没有配置 AI、服务失败或返回空结果时，界面显示本地处理结果和实际状态。密钥保存在服务端。
 
 行程建议传给模型的是当前问题、相关追问上下文、有限的日历和课业字段，以及学习生活偏好。原始邮件、聊天记录和地点留在浏览器。建议和引用不会改动日历。在线调用失败时，助手标明当前为本地检查。
 
@@ -97,7 +113,7 @@ Node.js 25.2.1 上已安装依赖并生成真实的 `package-lock.json`。已通
 | --- | --- |
 | 手动导入、偏好、推荐、收藏 | 已实现；数据保存在浏览器 |
 | LLM API adapter | 已实现提取和行程建议；需要 API key，在线服务通过模拟响应验证 |
-| Canvas / 日历 | 支持本地 `.ics` 文件导入 |
+| Canvas / 日历 | 支持本地 `.ics` 文件导入与选中事项的一次性导出 |
 | Outlook / GroupMe | 未连接；只有来源说明与后续扩展边界 |
 | 校园网页抓取 | 未实现；只保存用户附上的来源链接 |
 | Supabase | 已准备 SQL schema 和 RLS；登录、repository adapter 和云端同步未接入 |
@@ -105,7 +121,7 @@ Node.js 25.2.1 上已安装依赖并生成真实的 `package-lock.json`。已通
 | 显式选择学习 | 已实现；场景答案和用户同意记住的冲突选择调整本地排序 |
 | 隐式行为学习、社交、自动报名 | 后续范围，当前未实现 |
 
-当前 API **只接受同源 localhost 请求**，开发服务器只监听 loopback；此版本没有登录，不能直接作为公网多用户服务。公开部署前需完成身份认证、用户数据归属、限流与数据库集成；不能简单移除本地限制。当前没有发布网站、申请外部权限、推送 GitHub 或替用户报名。
+当前 API **只接受同源 localhost 请求**，开发服务器只监听 loopback；此版本没有登录，不能直接作为公网多用户服务。公开部署前需完成身份认证、用户数据归属、限流与数据库集成；不能简单移除本地限制。学校来源试点、远程模型和后续部署由实际授权与测试环境决定。
 
 ## 目录
 

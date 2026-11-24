@@ -13,7 +13,8 @@ import { simulatedCheck, SIMULATION_SCENARIOS } from "../lib/reconciliation.ts";
 import { isAcademic, parsePlannerRequest, validatePersonalEvent } from "../lib/planner.ts";
 import { buildAdviceInput, isAdviceQuestion, localAdvice, readAdviceAnswer } from "../lib/advice.ts";
 import type { AdviceInput } from "../lib/advice.ts";
-import { gradeResult } from "./phase1.ts";
+import { gradeResult, visibleCalendarEntries } from "./phase1.ts";
+import { exportICS } from "../lib/calendar.ts";
 import { PREFERENCE_SCENARIOS, activityFact, rememberPreference } from "../lib/preferences.ts";
 import { activityConflicts } from "../lib/conflicts.ts";
 import type { ScheduleConflict } from "../lib/conflicts.ts";
@@ -75,6 +76,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
   let adviceRequest: AbortController | null = null;
   let lastAdvice: Pick<AdviceInput, "question" | "date"> | undefined;
   const statusRequest = new AbortController(); const timers = new Set<ReturnType<typeof setTimeout>>(); const objectURLs = new Set<string>();
+  let modalOpener: { action?: string; id?: string; date?: string; view?: string } | null = null;
   let toastTimer: ReturnType<typeof setTimeout> | undefined; let undo: (() => void) | null = null;
   function later(fn: () => void, delay: number) { const timer = setTimeout(() => { timers.delete(timer); if (!disposed) fn(); }, delay); timers.add(timer); return timer; }
   function persist(): boolean { const ok = repository.save(s.data); s.storageWritable = ok; s.storageWarning = repository.warning; return ok; }
@@ -93,7 +95,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     const calendarScroll = root.querySelector(".calendar-scroll")?.scrollLeft || 0;
     const chatScroll = root.querySelector(".assistant-body")?.scrollTop || 0;
     const hadDialog = Boolean(root.querySelector("dialog[open]"));
-    const openPreferences = Array.from(root.querySelectorAll<HTMLDetailsElement>(".preference-details[open], #source-metadata[open]")).map(d => d.id);
+    const openPreferences = Array.from(root.querySelectorAll<HTMLDetailsElement>(".preference-details[open], #source-metadata[open], #calendar-export[open]")).map(d => d.id);
     root.innerHTML = renderApp(s);
     for (const detailId of openPreferences) { const detail = document.getElementById(detailId); if (detail instanceof HTMLDetailsElement && root.contains(detail)) detail.open = true; }
     const dialog = root.querySelector<HTMLDialogElement>("#app-dialog");
@@ -101,6 +103,13 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     if (id) {
       const replacement = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
       if (replacement && root.contains(replacement)) { replacement.focus({ preventScroll: true }); if (selection && selection[0] !== null) replacement.setSelectionRange(selection[0], selection[1]); }
+    }
+    if (hadDialog && !dialog && modalOpener) {
+      const opener = modalOpener;
+      modalOpener = null;
+      const candidates = Array.from(root.querySelectorAll<HTMLElement>("[data-action]"));
+      const target = candidates.find(el => el.dataset.action === opener.action && el.dataset.id === opener.id && el.dataset.date === opener.date && el.dataset.view === opener.view && el.getClientRects().length);
+      (target || root.querySelector<HTMLElement>(".page-heading h1"))?.focus({ preventScroll: true });
     }
     const calendar = root.querySelector(".calendar-scroll"); if (calendar) calendar.scrollLeft = calendarScroll;
     const chat = root.querySelector(".assistant-body"); if (chat) chat.scrollTop = chatScroll;
@@ -110,8 +119,8 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     s.toast = message; undo = restore || null; s.undoId = restore ? "last" : null;
     toastTimer = later(() => { s.toast = ""; s.undoId = null; undo = null; root.querySelector(".toast")?.remove(); }, restore ? 12000 : 5000);
   }
-  function download(text: string, filename: string) {
-    const url = URL.createObjectURL(new Blob([text], { type: "application/json" })); objectURLs.add(url);
+  function download(text: string, filename: string, type = "application/json") {
+    const url = URL.createObjectURL(new Blob([text], { type })); objectURLs.add(url);
     const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
     later(() => { URL.revokeObjectURL(url); objectURLs.delete(url); }, 1000);
   }
@@ -232,6 +241,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-action]") : null;
     if (!target || !root.contains(target) || (target as HTMLButtonElement).disabled) return;
     const action = target.dataset.action; const id = target.dataset.id || ""; const item = s.data.items.find(i => i.id === id);
+    const hadModal = Boolean(s.modal);
     let addition: { item: CampusItem; from: DOMRect | undefined } | undefined;
     if (action === "sidebar-toggle") {
       if (more) more.open = false;
@@ -353,6 +363,14 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
             : `${result.added} ${result.added === 1 ? "notice" : "notices"} added${result.duplicates ? ` · ${result.duplicates} duplicate skipped` : ""}.`);
         }
       }
+    } else if (action === "calendar-select") {
+      s.selectedCalendar = visibleCalendarEntries(s).filter(entry => !entry.blocked).map(entry => entry.id);
+    } else if (action === "calendar-preview") {
+      const entries = visibleCalendarEntries(s).filter(entry => !entry.blocked && s.selectedCalendar?.includes(entry.id));
+      if (entries.length) s.modal = { type: "ics", entries, text: exportICS(entries, s.now) };
+    } else if (action === "download-ics" && s.modal?.type === "ics") {
+      download(s.modal.text, `campus-compass-${dayKey(s.now)}.ics`, "text/calendar;charset=utf-8");
+      toast("Calendar file downloaded.");
     } else if (action === "export") { download(repository.recoveryText || JSON.stringify(s.data, null, 2), `campus-compass-${dayKey(s.now)}.json`); toast("Your data export is ready."); }
     else if (action === "reset") s.modal = { type: "reset" };
     else if (action === "confirm-reset") {
@@ -415,6 +433,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     else if (action === "undo-feedback") { s.data.feedback = s.data.feedback.filter(f => f.id !== id); persist(); }
     else if (action === "grade-add") { s.data.gradeBook.entries.push({ id: crypto.randomUUID(), name: "New assessment", weight: null, actual: null }); persist(); }
     else if (action === "grade-remove") { s.data.gradeBook.entries = s.data.gradeBook.entries.filter(e => e.id !== id); persist(); }
+    if (!hadModal && s.modal) modalOpener = { action, id: target.dataset.id, date: target.dataset.date, view: target.dataset.view };
     render(); if (addition) animateAddition(addition.item, addition.from);
     if (action === "field-evidence") {
       const quote = root.querySelector<HTMLElement>("#source-evidence-quote");
@@ -459,7 +478,19 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     if (t.id === "voice-language") { s.voiceLang = t.value; stopVoice(); }
     else if (t.id === "balance-slider") persist();
     else if (t.id === "hide-examples") { s.hideExamples = t.checked; s.data.planner.hideExamples = t.checked; persist(); }
-    else if (t.id === "course-filter") s.courseFilter = t.value;
+    else if (t.id === "course-filter") { s.courseFilter = t.value; s.selectedCalendar = []; }
+    else if (t.id === "calendar-type") {
+      const type = t.value;
+      if (type === "all" || type === "event" || type === "deadline" || type === "activity") s.calendarType = type;
+      s.selectedCalendar = [];
+    }
+    else if (t.dataset.calendarId) {
+      const id = t.dataset.calendarId;
+      const selected = new Set(s.selectedCalendar);
+      if (t.checked && visibleCalendarEntries(s).some(entry => entry.id === id && !entry.blocked)) selected.add(id);
+      else selected.delete(id);
+      s.selectedCalendar = [...selected];
+    }
     else if (t.id === "source-filter") s.sourceFilter = t.value;
     else if (t.id === "notice-status") s.noticeStatus = t.value;
     else if (t.id === "simulation-scenario") {
@@ -474,6 +505,8 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     else if (s.modal?.type === "import") { const m = s.modal;
       if (t.name === "sourceKind") { m.form.sourceKind = t.value as ImportInput["sourceKind"]; return; }
       if (t.name === "useAI") { m.form.useAI = t.checked && s.aiConfigured; return; }
+      if (t.name === "example") { m.example = t.checked; return; }
+      if (!t.dataset.previewId && (t.id !== "notice-file" || !t.files?.length)) return;
       if (t.dataset.previewId) m.selected = t.checked ? [...new Set([...m.selected, t.dataset.previewId])] : m.selected.filter(i => i !== t.dataset.previewId);
       if (t.id === "notice-file" && t.files?.[0]) {
         const file = t.files[0];

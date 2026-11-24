@@ -84,3 +84,75 @@ test("numbered assessments match within course and section while same-name campu
   const two = add(one, "Title: Club Intro\nDate: 2026-12-18");
   assert.equal(two.items.filter(item => item.title === "Club Intro" && !item.pendingChange).length, 2);
 });
+
+test("reconciliation identifies equal-count ID mismatches, old versions, failed pages and attachments", async () => {
+  const { simulatedCheck } = await import("../src/lib/reconciliation.ts");
+  assert.deepEqual(simulatedCheck("missing").missing, ["message-2"]);
+  assert.deepEqual(simulatedCheck("outdated").outdated, ["message-1"]);
+  assert.deepEqual(simulatedCheck("attachment").attachmentsMissing, ["message-1/attachment-1"]);
+  assert.equal(simulatedCheck("partial").status, "partial");
+  assert.equal(simulatedCheck("unavailable").status, "unverifiable");
+  assert.equal(simulatedCheck("connection-failed").status, "failed");
+  assert.equal(simulatedCheck("complete").status, "checked");
+});
+
+test("calendar export preserves explicit DST instants, date-only precision and escaped text", async () => {
+  const { calendarEntries, exportICS } = await import("../src/lib/calendar.ts");
+  const set = [
+    extractLocal(input("Title: DST example\nDate: 2026-11-01\nTime: 1:30 AM EDT"))[0],
+    extractLocal(input("Title: DST example\nDate: 2026-11-01\nTime: 1:30 AM EST"))[0],
+    extractLocal(input("Title: 夏季考试\nDate: 2026-07-01\nTime: 7 PM ET"))[0],
+    extractLocal(input("Title: 作业, 第一章; A\\B\nDeadline: 2026-12-12\nLocation: 测试室\nScope: 仅供测试"))[0],
+    extractLocal(input("Title: Missing zone\nDate: 2026-03-08\nTime: 02:30"))[0]
+  ].map(item => ({ ...item, reviewState: "verified" as const }));
+  const entries = calendarEntries(set);
+  assert.equal(entries.filter(entry => entry.blocked).length, 1);
+  const file = exportICS(entries.filter(entry => !entry.blocked));
+  assert.match(file, /DTSTART:20261101T053000Z/);
+  assert.match(file, /DTSTART:20261101T063000Z/);
+  assert.match(file, /DTSTART:20260701T230000Z/);
+  assert.match(file, /DTSTART;VALUE=DATE:20261212/);
+  assert.ok(file.includes("SUMMARY:Deadline: 作业\\, 第一章\\; A\\\\B"));
+  assert.doesNotMatch(file, /Scope:|仅供测试|Missing zone/);
+  const ids = [...file.matchAll(/^UID:([^\r\n]+)/gm)].map(match => match[1]);
+  assert.equal(new Set(ids).size, 4);
+});
+
+test("simple grade what-if separates actuals and assumptions and stops on incomplete rules", async () => {
+  const { calculateGrade, defaultGradeBook } = await import("../src/lib/grades.ts");
+  const book = defaultGradeBook();
+  assert.equal(calculateGrade(book).required, 90);
+  assert.equal(calculateGrade({ ...book, targetTotal: 94 }).state, "impossible");
+  assert.equal(calculateGrade({ ...book, targetTotal: 70 }).state, "covered");
+  assert.equal(calculateGrade({ ...book, unsupportedRules: ["Curve"] }).state, "unsupported");
+  assert.equal(calculateGrade({ ...book, entries: [{ ...book.entries[0], weight: null }, book.entries[1]] }).state, "incomplete");
+  const scenario = { ...book, entries: [{ ...book.entries[0], weight: 70 }, book.entries[1], { id: "lab", name: "Lab", weight: 10, actual: null }] };
+  assert.equal(calculateGrade(scenario).state, "incomplete");
+  const result = calculateGrade({ ...scenario, assumptions: { lab: 90 } });
+  assert.equal(result.actualContribution, 63);
+  assert.equal(result.assumedContribution, 9);
+  assert.equal(result.required, 90);
+  assert.equal(book.entries[0].actual, 90);
+});
+
+test("a new change can restore a previously archived schedule without merging into history", async () => {
+  const { reviewScheduleChange } = await import("../src/lib/notice-changes.ts");
+  const add = (data: ReturnType<typeof createDemoData>, day: string, changed: boolean, published: string) => {
+    const notice = { ...input(`Title: Quiz 9\nDate: ${day}\nTime: 6 PM${changed ? "\nStatus: rescheduled" : ""}`),
+      course: "QA 912", section: "001", sourceTimezone: "America/New_York", publishedLocal: published };
+    const raw = newRawMessage(notice, data.rawMessages);
+    return { raw, notice, data: finishImport({ ...data, rawMessages: [...data.rawMessages, raw] }, raw.id, extractLocal(notice)).data };
+  };
+  const initial = add(createDemoData(), "2026-12-14", false, "2026-12-01T09:00");
+  const stable = initial.data.items.find(item => item.title === "Quiz 9")!.id;
+  const early = add(initial.data, "2026-12-11", true, "2026-12-02T09:00");
+  const one = reviewScheduleChange(early.data, early.data.items.find(item => item.pendingChange)!.id, stable, true)!;
+  const later = add(one, "2026-12-13", true, "2026-12-03T09:00");
+  const two = reviewScheduleChange(later.data, later.data.items.find(item => item.pendingChange)!.id, stable, true)!;
+  const retry = finishImport(two, early.raw.id, extractLocal(early.notice));
+  assert.equal(retry.duplicates, 1);
+  assert.equal(retry.data.items.some(item => item.pendingChange), false);
+  const restored = add(two, "2026-12-11", true, "2026-12-04T09:00");
+  assert.equal(restored.data.items.find(item => item.pendingChange)?.date, "2026-12-11");
+  assert.equal(restored.data.items.find(item => item.id === stable)?.date, "2026-12-13");
+});

@@ -1,0 +1,246 @@
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:net";
+import { mkdir, readFile } from "node:fs/promises";
+import { setTimeout } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+
+const results = new URL("../test-results/", import.meta.url);
+const fixture = JSON.parse(await readFile(new URL("./fixtures/notice-evaluation.json", import.meta.url), "utf8"));
+const notice = id => fixture.find(row => row.id === id);
+const clock = new Date("2026-12-09T15:00:00Z");
+let browser;
+let server;
+let origin;
+
+before(async () => {
+  await mkdir(results, { recursive: true });
+  const placeholder = createServer();
+  placeholder.listen(0, "127.0.0.1");
+  await once(placeholder, "listening");
+  const { port } = placeholder.address();
+  await new Promise((resolve, reject) => placeholder.close(error => error ? reject(error) : resolve()));
+  origin = `http://127.0.0.1:${port}`;
+  server = spawn(process.execPath, [fileURLToPath(new URL("../node_modules/next/dist/bin/next", import.meta.url)),
+    "start", "--hostname", "127.0.0.1", "--port", String(port)], {
+    cwd: fileURLToPath(new URL("../", import.meta.url)), env: { ...process.env, OPENAI_API_KEY: "" }, stdio: ["ignore", "pipe", "pipe"]
+  });
+  let output = "";
+  server.stdout.on("data", chunk => { output += chunk; });
+  server.stderr.on("data", chunk => { output += chunk; });
+  let ready = false;
+  for (let attempt = 0; attempt < 100 && server.exitCode === null; attempt++) {
+    const status = await fetch(origin + "/api/status").catch(() => null);
+    if (status?.ok) {
+      assert.equal((await status.json()).aiConfigured, false);
+      ready = true;
+      break;
+    }
+    await setTimeout(100);
+  }
+  assert(ready, "Build the Next.js application first using npm run build. " + output);
+  const executablePath = process.env.CAMPUSOS_CHROMIUM_EXECUTABLE;
+  browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : { channel: "chrome" }) });
+}, { timeout: 30_000 });
+
+after(async () => {
+  await browser?.close();
+  if (server && server.exitCode === null && server.signalCode === null) {
+    const closed = once(server, "exit");
+    server.kill("SIGTERM");
+    await closed;
+  }
+});
+
+async function openPage(options = {}, path = "/") {
+  const page = await browser.newPage({ timezoneId: "America/New_York", ...options });
+  page.setDefaultTimeout(7_000);
+  await page.clock.setFixedTime(clock);
+  await page.goto(path.startsWith("file:") ? path : origin + path);
+  await page.locator("main h1").waitFor();
+  return page;
+}
+
+async function importNotice(page, row, sourceName, fileName) {
+  await page.getByRole("button", { name: "Import notice", exact: true }).click();
+  await page.locator('[name="sourceName"]').fill(sourceName);
+  if (Object.keys(row.metadata).length) {
+    await page.locator("#source-metadata summary").click();
+    for (const [key, value] of Object.entries(row.metadata)) await page.locator(`[name="${key}"]`).fill(value);
+  }
+  if (fileName) {
+    await page.locator("#notice-file").setInputFiles({ name: fileName, mimeType: "text/plain", buffer: Buffer.from(row.text) });
+    await page.waitForFunction(text => document.querySelector("#notice-text")?.value === text.replaceAll("\r\n", "\n"), row.text);
+  } else await page.locator("#notice-text").fill(row.text);
+  await page.getByRole("checkbox", { name: "Mark as a fictional example" }).check();
+  await page.getByRole("button", { name: /Save original & review/ }).click();
+  await page.locator('[data-action="confirm-import"]').click();
+  await page.locator("#app-dialog").waitFor({ state: "detached" });
+}
+
+const nav = (page, name) => page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name, exact: true });
+const preview = page => page.getByRole("button", { name: /Preview \.ics/ });
+const selectedNotice = (page, title) => page.locator("#calendar-export").getByRole("checkbox", { name: new RegExp(title) });
+async function openExport(page) { await page.locator("#calendar-export > summary").click(); }
+
+async function readPreview(page) {
+  await page.locator(".calendar-file-preview summary").click();
+  return page.locator("#ics-preview").textContent();
+}
+
+test("desktop confirms the sourced Quiz change, reloads, filters Calendar and downloads matching ICS", { timeout: 50_000 }, async () => {
+  const page = await openPage({ viewport: { width: 1440, height: 1000 } });
+  try {
+    assert.equal(await page.locator("main h1").textContent(), "Dashboard");
+    await importNotice(page, notice("quiz-original"), "Fictional original announcement");
+    await nav(page, "Calendar").click();
+    await openExport(page);
+    await selectedNotice(page, "Quiz 3").check();
+    await preview(page).focus();
+    await page.keyboard.press("Enter");
+    const originalICS = await readPreview(page);
+    assert.match(originalICS, /DTSTART:20261214T230000Z/);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.action), "calendar-preview");
+    await importNotice(page, notice("quiz-moved"), "Fictional instructor follow-up", "quiz-change.txt");
+    await page.getByRole("button", { name: "Review change for Quiz 3" }).click();
+    const dialog = page.getByRole("dialog");
+    assert.match(await dialog.locator(".change-review").innerText(), /Dec 14 · 6 PM ET[\s\S]*Room 210/);
+    await dialog.getByRole("button", { name: "Source for location · Fictional instructor follow-up" }).click();
+    assert.equal(await page.locator("#source-evidence-quote").textContent(), "The room is TBD.");
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "source-evidence-quote");
+    await dialog.getByRole("button", { name: "Back to notice" }).click();
+    await dialog.getByRole("button", { name: "Confirm change" }).click();
+    assert.match(await dialog.innerText(), /Schedule history/);
+    await dialog.getByRole("button", { name: /Earlier · Dec 14/ }).click();
+    assert.match(await dialog.innerText(), /Room 210/);
+    await page.keyboard.press("Escape");
+
+    await page.reload();
+    await page.getByText("Important updates", { exact: true }).waitFor();
+    assert.match(await page.locator(".attention-panel").innerText(), /rescheduled/i);
+    await nav(page, "Coursework").click();
+    assert.match(await page.locator(".task-list").innerText(), /DEMO 101 · Section 001[\s\S]*Quiz 3[\s\S]*Dec 11[\s\S]*7 PM/);
+    await page.getByRole("button", { name: "Grade what-if", exact: true }).click();
+    assert.match(await page.locator("#grade-result").innerText(), /90\.00%/);
+    await page.locator("#grade-target").fill("94");
+    assert.match(await page.locator("#grade-result").innerText(), /110\.00%/);
+    assert.equal(await page.locator("#grade-actual-completed").inputValue(), "90");
+
+    await nav(page, "Calendar").click();
+    await page.locator("#course-filter").selectOption("DEMO 101");
+    await page.locator("#calendar-type").selectOption("deadline");
+    assert.doesNotMatch(await page.locator('[data-date="2026-12-11"]').innerText(), /Quiz 3/);
+    await page.locator("#calendar-type").selectOption("all");
+    assert.match(await page.locator('[data-date="2026-12-11"]').innerText(), /7p\s*Quiz 3/);
+    assert.doesNotMatch(await page.locator('[data-date="2026-12-14"]').innerText(), /Quiz 3/);
+    await openExport(page);
+    await selectedNotice(page, "Quiz 3").check();
+    await preview(page).click();
+    assert.match(await dialog.locator(".calendar-preview-list").innerText(), /Quiz 3[\s\S]*2026-12-11 · 7 PM ET/);
+    const revisedICS = await readPreview(page);
+    const uid = /UID:[^\r\n]+/.exec(originalICS)?.[0];
+    assert.ok(uid && revisedICS.includes(uid));
+    assert.match(revisedICS, /DTSTART:20261212T000000Z/);
+    assert.match(revisedICS, /SEQUENCE:1/);
+    assert.doesNotMatch(revisedICS, /Room 210|room is TBD/);
+    const downloadPromise = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: "Download .ics" }).click();
+    const download = await downloadPromise;
+    assert.equal(download.suggestedFilename(), "campus-compass-2026-12-09.ics");
+    const target = new URL("campusos-qa.ics", results);
+    await download.saveAs(fileURLToPath(target));
+    const saved = await readFile(target, "utf8");
+    assert.equal(saved.replaceAll("\r\n", "\n"), revisedICS);
+    await page.screenshot({ animations: "disabled", path: fileURLToPath(new URL("campusos-desktop.png", results)) });
+  } finally { await page.close(); }
+});
+
+test("mobile-width Chromium reviews a change, opens Evidence and keeps the page within its viewport", { timeout: 45_000 }, async () => {
+  const page = await openPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    await importNotice(page, notice("quiz-original"), "Fictional original");
+    await importNotice(page, notice("quiz-moved"), "Fictional update", "quiz-change.md");
+    await page.getByRole("button", { name: "Review change for Quiz 3" }).click();
+    await page.getByRole("button", { name: "Source for date · Fictional update" }).click();
+    assert.equal(await page.locator("#source-evidence-quote").textContent(), "Friday, December 11");
+    await page.getByRole("button", { name: "Back to notice" }).click();
+    const fits = await page.evaluate(() => {
+      const dialog = document.querySelector("dialog");
+      return document.documentElement.scrollWidth <= innerWidth + 1 && dialog.scrollWidth <= dialog.clientWidth + 1;
+    });
+    assert.equal(fits, true);
+    await page.screenshot({ animations: "disabled", path: fileURLToPath(new URL("campusos-mobile.png", results)) });
+    await page.getByRole("button", { name: "Confirm change" }).click();
+    await page.getByRole("button", { name: "Close dialog" }).click();
+    await page.getByRole("button", { name: "Toggle navigation" }).click();
+    await nav(page, "Calendar").click();
+    await page.locator('[data-date="2026-12-11"]').click();
+    assert.match(await page.locator(".day-agenda").innerText(), /7 PM[\s\S]*Quiz 3/);
+  } finally { await page.close(); }
+});
+
+test("the packaged file preserves an old relative date and review states with AI off", { timeout: 30_000 }, async () => {
+  const page = await openPage({ viewport: { width: 1024, height: 768 } }, new URL("../preview/index.html", import.meta.url).href);
+  try {
+    await importNotice(page, notice("old-relative"), "Fictional archived email");
+    await importNotice(page, notice("relative-without-publication"), "Fictional email without publication");
+    await nav(page, "Dashboard").click();
+    assert.match(await page.locator(".attention-panel").innerText(), /Quiz 2/);
+    await nav(page, "Coursework").click();
+    assert.match(await page.locator(".task-list").innerText(), /Overdue/);
+    assert.match(await page.locator(".task-list").innerText(), /Date needs review/);
+    await page.reload();
+    await page.locator(".task-list").waitFor();
+    assert.match(await page.locator(".task-list").innerText(), /12 PM/);
+  } finally { await page.close(); }
+});
+
+test("calendar selection excludes ambiguous times and separates mock source status and RSVP", { timeout: 50_000 }, async () => {
+  const page = await openPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    const dateOnly = { metadata: { course: "QA 950" }, text: "Title: 作业, 第三章; A\\B\nDeadline: 2026-12-12\nLocation: 测试室" };
+    const summer = { metadata: { course: "QA 950" }, text: "Title: Summer Quiz\nDate: 2026-07-01\nTime: 7 PM ET" };
+    const ambiguous = { metadata: { course: "QA 950" }, text: "Title: Ambiguous Quiz\nDate: 2026-11-01\nTime: 1:30 AM" };
+    await importNotice(page, dateOnly, "Fictional all-day coursework");
+    await importNotice(page, summer, "Fictional summer assessment");
+    await importNotice(page, ambiguous, "Fictional time to check");
+    await nav(page, "Calendar").click();
+    await page.locator("#course-filter").selectOption("QA 950");
+    await openExport(page);
+    assert.equal(await selectedNotice(page, "Ambiguous Quiz").isDisabled(), true);
+    await page.getByRole("button", { name: "Select all exportable" }).click();
+    assert.match(await preview(page).innerText(), /\(2\)/);
+    await preview(page).click();
+    const ics = await readPreview(page);
+    assert.match(ics, /DTSTART;VALUE=DATE:20261212/);
+    assert.match(ics, /DTSTART:20260701T230000Z/);
+    assert.doesNotMatch(ics, /Ambiguous Quiz/);
+    const downloaded = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download .ics" }).click();
+    await (await downloaded).saveAs(fileURLToPath(new URL("campusos-date-cases.ics", results)));
+    await page.keyboard.press("Escape");
+
+    await page.goto(origin + "/#sources");
+    await page.locator("#simulation-scenario").selectOption("connection-failed");
+    await page.getByRole("button", { name: "Run simulated check" }).click();
+    assert.match(await page.locator(".simulation-result").innerText(), /SIMULATION: Connection failed/);
+    await page.getByRole("button", { name: "Simulate recovery & recheck" }).click();
+    assert.match(await page.locator(".simulation-result").innerText(), /Checked within fixture coverage/);
+
+    const registration = origin + "/fixture-rsvp";
+    await page.context().route(registration, route => route.fulfill({ status: 200, body: "Fictional RSVP site" }));
+    await importNotice(page, { metadata: {}, text: `Title: Activity registration fixture\nDate: 2026-12-10\nCategory: life\nRegistration: ${registration}` }, "Fictional club");
+    await page.getByRole("button", { name: "Activity registration fixture", exact: true }).click();
+    await page.getByRole("button", { name: "Save notice" }).click();
+    assert.equal(await page.getByRole("button", { name: "Saved", exact: true }).getAttribute("aria-pressed"), "true");
+    assert.match(await page.getByRole("dialog").innerText(), /Go to registration/);
+    const popupPromise = page.waitForEvent("popup");
+    await page.getByRole("link", { name: "Go to registration" }).click();
+    const popup = await popupPromise;
+    await popup.getByText("Fictional RSVP site").waitFor();
+  } finally { await page.close(); }
+});

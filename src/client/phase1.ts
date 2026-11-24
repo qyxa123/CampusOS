@@ -3,6 +3,7 @@ import type { UIState } from "./state.ts";
 import { action, esc } from "./html.ts";
 import { icon } from "./icons.ts";
 import { calendarEntries, wallTimeToUTC } from "../lib/calendar.ts";
+import type { CalendarEntry } from "../lib/calendar.ts";
 import { calculateGrade } from "../lib/grades.ts";
 import { dayKey, daysAway, prettyDay, prettyTime } from "../lib/dates.ts";
 import { evaluateImportance, importantItems, isOverdue, rawForItem } from "../lib/importance.ts";
@@ -54,11 +55,12 @@ function importantPanel(s: UIState): string {
   const changes = rows.slice(0, 8).map(({ item, importance }) => {
     const old = item.pendingChange && s.data.items.find(candidate => isCurrentNotice(candidate) && item.relatedItemIds?.includes(candidate.id));
     const label = item.pendingChange ? "Review change" : "View notice";
+    const updated = !item.pendingChange && (item.eventStatus === "rescheduled" || item.eventStatus === "cancelled");
     return `<article class="attention-row ${importance.overdue ? "overdue" : ""}">
       <span class="attention-marker">${icon(importance.overdue ? "clock" : "flag", 18)}</span><div>${badges(item)}
       ${action("detail", `<h3>${esc(item.title)}</h3>`, "card-title", `data-id="${esc(item.id)}"`)}
-      <p>${old ? `Current ${esc(scheduleLabel(old, s.now))} → Proposed ${esc(scheduleLabel(item, s.now))}` : esc(importance.reasons[0])}</p>
-      ${item.pendingChange ? `<small>${esc(item.sourceName)}${item.location ? ` · ${esc(item.location)}` : " · Location needs review"}</small>` : ""}</div>
+      <p>${old ? `Current ${esc(scheduleLabel(old, s.now))} → Proposed ${esc(scheduleLabel(item, s.now))}` : updated ? `Current ${esc(scheduleLabel(item, s.now))}` : esc(importance.reasons[0])}</p>
+      ${item.pendingChange || updated ? `<small>${esc(item.sourceName)}${item.location ? ` · ${esc(item.location)}` : " · Location needs review"}</small>` : ""}</div>
       <div class="attention-actions">${action("detail", label, "text-button", `data-id="${esc(item.id)}" aria-label="${label} for ${esc(item.title)}"`)}</div></article>`;
   }).join("");
   const originals = raws.slice(0, 4).map(raw => `<article class="attention-row"><span class="attention-marker">${icon("file", 18)}</span><div>
@@ -92,18 +94,37 @@ export function dashboard(s: UIState): string {
     ${section("Clubs & activities", "", cards(activities, "No upcoming activities."), "activities")}
     ${section("Campus updates & opportunities", "", cards(news, "No campus updates."), "updates")}`;
 }
-export function calendarPage(s: UIState): string {
-  const items = phaseItems(s); const entries = calendarEntries(items, s.data.profile.timezone).filter(e => (s.calendarType || "all") === "all" || e.type === s.calendarType);
-  const selected = new Set(s.selectedCalendar || []);
-  const groups = [...new Set(entries.map(e => e.date))];
-  return `<p class="page-intro">Select dated items to save to Google, Outlook, or Apple Calendar using a one-time .ics file. Changes will not sync automatically.</p><div class="module-toolbar">${courseFilter(s)}<label class="compact-label">Type<select id="calendar-type"><option value="all">Events & deadlines</option><option value="event" ${s.calendarType === "event" ? "selected" : ""}>Events</option><option value="deadline" ${s.calendarType === "deadline" ? "selected" : ""}>Deadlines</option></select></label>${action("calendar-select", "Select exportable items in view", "button secondary")}${action("calendar-preview", `Preview .ics (${selected.size})`, "button primary", selected.size ? "" : "disabled")}</div><p class="module-note">Eastern time · date-only items remain date-only · unknown dates are excluded · conflicts require review.</p>
-    ${groups.map(date => `<section class="calendar-day"><h2>${prettyDay(date, s.now)} <small>${date}</small></h2><div class="panel">${entries.filter(e => e.date === date).map(e => `<div class="calendar-row"><input type="checkbox" data-calendar-id="${esc(e.id)}" aria-label="Select ${esc(e.title)}" ${selected.has(e.id) ? "checked" : ""} ${e.blocked ? "disabled" : ""}/><span class="calendar-time">${e.time ? `${prettyTime(e.time)}<small>ET</small>` : "Date only"}</span><div>${action("detail", `<h3>${esc(e.title)}</h3>`, "card-title", `data-id="${esc(e.itemId)}"`)}<p>${e.type === "deadline" ? "Deadline" : "Event"}${e.cancelled ? " · CANCELLED" : ""} · ${esc(e.location || "Location not provided")}</p>${e.blocked ? `<small class="warning-text">${esc(e.blocked)}</small>` : ""}</div></div>`).join("")}</div></section>`).join("") || empty("There are no dated items in this filter. Undated messages remain in All notices.")}
-    <p class="module-note">${items.filter(i => !i.date && !i.deadline).length} undated items remain outside the calendar. Export contains selected titles, schedule, location and source reference, never private message text or grades.</p>`;
+export function visibleCalendarEntries(s: UIState): CalendarEntry[] {
+  const type = s.calendarType || "all";
+  const accepted = new Set(s.data.planner.activityIds);
+  const items = phaseItems(s).filter(item => isAcademic(item) || accepted.has(item.id));
+  const pending = new Set(s.data.items.filter(item => item.pendingChange).flatMap(item => item.relatedItemIds || []));
+  const academicIds = new Set(items.filter(isAcademic).map(item => item.id));
+  return calendarEntries(items, s.data.profile.timezone)
+    .filter(entry => type === "all" || entry.type === type || type === "activity" && !academicIds.has(entry.itemId))
+    .map(entry => pending.has(entry.itemId) && !entry.blocked ? { ...entry, blocked: "Review the pending change before export." } : entry);
 }
-export function academicsPage(s: UIState): string {
-  const items = phaseItems(s).filter(i => i.academicType || i.course);
-  const courses = [...new Set(items.map(i => i.course || "Course not specified"))];
-  return `<div class="module-toolbar">${courseFilter(s)}${action("navigate", `Grade what-if ${icon("arrow", 15)}`, "button secondary", 'data-view="grades"')}</div><p class="module-note">Course identity is separate from your interests. Example courses are fictional; your enrolled courses can be entered under Your balance.</p>${courses.map(course => `<section class="dashboard-section"><div class="section-title"><h2>${esc(course)}</h2></div><div class="module-cards">${items.filter(i => (i.course || "Course not specified") === course).map(i => tile(i, s)).join("")}</div></section>`).join("") || empty("No course notices in this filter. Import a notice or add a course field manually.")}`;
+
+function calendarLabel(entry: CalendarEntry): string {
+  return `${entry.date} · ${entry.time ? `${prettyTime(entry.time)} ET` : "Date only"}${entry.endTime ? ` – ${entry.endDate && entry.endDate !== entry.date ? `${entry.endDate} ` : ""}${prettyTime(entry.endTime)} ET` : entry.endDate && entry.endDate !== entry.date ? ` – ${entry.endDate}` : ""}`;
+}
+
+export function calendarPage(s: UIState, board: string): string {
+  const entries = visibleCalendarEntries(s);
+  const selected = new Set(s.selectedCalendar);
+  const count = entries.filter(entry => selected.has(entry.id) && !entry.blocked).length;
+  const types = [["all", "All plans"], ["event", "Events"], ["deadline", "Deadlines"], ["activity", "Campus activities"]];
+  return `<div class="module-toolbar calendar-filters">${courseFilter(s)}<label class="compact-label">Type<select id="calendar-type">${types.map(([type, label]) =>
+    `<option value="${type}" ${(s.calendarType || "all") === type ? "selected" : ""}>${label}</option>`).join("")}</select></label></div>
+    ${board}<details id="calendar-export" class="panel calendar-export"><summary>Export selected notices (.ics)</summary>
+    <p class="module-note">Choose dated notices to download for a one-time import into your calendar.</p>
+    <div class="calendar-export-actions">${action("calendar-select", "Select all exportable", "button secondary", entries.some(entry => !entry.blocked) ? "" : "disabled")}
+    ${action("calendar-preview", `Preview .ics (${count})`, "button primary", count ? "" : "disabled")}</div>
+    <div class="calendar-export-list">${entries.map(entry => `<div class="calendar-export-row">
+      <label for="export-${esc(entry.id)}"><input type="checkbox" id="export-${esc(entry.id)}" data-calendar-id="${esc(entry.id)}" ${selected.has(entry.id) && !entry.blocked ? "checked" : ""} ${entry.blocked ? 'disabled aria-describedby="block-' + esc(entry.id) + '"' : ""}/>
+      <span><b>${esc(entry.title)}</b><small>${esc(calendarLabel(entry))}</small></span></label>
+      ${entry.blocked ? `<small id="block-${esc(entry.id)}" class="warning-text">${esc(entry.blocked)}</small>` : ""}</div>`).join("") || '<p class="module-note">No dated notices in this filter. Check All notices for dates that need review.</p>'}</div>
+    </details>`;
 }
 export function activityPage(s: UIState): string {
   const isUpdates = s.view === "updates";
@@ -131,7 +152,7 @@ export function gradesPage(s: UIState): string {
 }
 export function simulationPanel(s: UIState): string {
   const r = s.simulationResult;
-  return `<section class="panel simulation-panel"><div class="section-eyebrow">CONTROLLED FIXTURE · NO LIVE CONNECTION</div><h2>Source reconciliation lab</h2><p>Compare IDs, versions, body availability and attachments. A matching count alone does not prove completeness.</p><div class="module-toolbar"><select id="simulation-scenario" aria-label="Simulation scenario">${SIMULATION_SCENARIOS.map(c => `<option value="${c}" ${s.simulationScenario === c ? "selected" : ""}>${c}</option>`).join("")}</select>${action("simulate-check", "Run simulated check", "button secondary")}${r?.status === "partial" && s.simulationScenario !== "partial" ? action("simulate-recover", "Simulate recovery & recheck", "button secondary") : ""}</div>${r ? `<div class="simulation-result"><strong>SIMULATION: ${r.status === "checked" ? "Checked within fixture coverage" : r.status === "partial" ? "Partial / retry needed" : "Unable to verify"}</strong><p>Missing ${r.missing.length} · outdated ${r.outdated.length} · missing body ${r.bodyMissing.length} · missing attachments ${r.attachmentsMissing.length}</p>${r.notes.map(n => `<p>${esc(n)}</p>`).join("")}${r.retry.length ? `<ul>${r.retry.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>` : ""}<p class="module-note">School data may be unexposed, unauthorized, or deleted before retrieval. Repeating one restricted API cannot remove a shared blind spot.</p></section>`;
+  return `<section class="panel simulation-panel"><div class="section-eyebrow">CONTROLLED FIXTURE · NO LIVE CONNECTION</div><h2>Source reconciliation lab</h2><p>Compare IDs, versions, body availability and attachments. A matching count alone does not prove completeness.</p><div class="module-toolbar"><select id="simulation-scenario" aria-label="Simulation scenario">${SIMULATION_SCENARIOS.map(c => `<option value="${c}" ${s.simulationScenario === c ? "selected" : ""}>${c}</option>`).join("")}</select>${action("simulate-check", "Run simulated check", "button secondary")}${(r?.status === "partial" && s.simulationScenario !== "partial" || r?.status === "failed") ? action("simulate-recover", "Simulate recovery & recheck", "button secondary") : ""}</div>${r ? `<div class="simulation-result"><strong>SIMULATION: ${r.status === "checked" ? "Checked within fixture coverage" : r.status === "partial" ? "Partial / retry needed" : r.status === "failed" ? "Connection failed" : "Unable to verify"}</strong><p>Missing ${r.missing.length} · outdated ${r.outdated.length} · missing body ${r.bodyMissing.length} · missing attachments ${r.attachmentsMissing.length}</p>${r.notes.map(n => `<p>${esc(n)}</p>`).join("")}${r.retry.length ? `<ul>${r.retry.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>` : ""}<p class="module-note">School data may be unexposed, unauthorized, or deleted before retrieval. Repeating one restricted API cannot remove a shared blind spot.</p></section>`;
 }
 export function profilePanel(s: UIState): string {
   return `<details id="preference-course-settings" class="preference-details"><summary><span>${icon("book", 18)} Courses & time</span>${icon("chevron", 16)}</summary><div class="preference-details-body"><label class="preference-field" for="profile-courses">Your courses<input id="profile-courses" maxlength="4000" placeholder="e.g. COURSE 101 / 001, COURSE 202" value="${esc(s.data.profile.courses.map(c => `${c.code}${c.section ? ` / ${c.section}` : ""}`).join(", "))}" /></label><p>Separate courses with commas. Add notices to put their dates on your calendar.</p><div class="preference-timezone"><span>${icon("clock", 16)} Time zone</span><span>Eastern · New York</span></div>${s.data.feedback.length ? `<details id="preference-feedback" class="preference-details preference-feedback"><summary><span>Recommendation history</span>${icon("chevron", 14)}</summary><div class="feedback-list">${s.data.feedback.slice(-10).reverse().map(f => `<div><span>${f.type === "more" ? "More like this" : "Hidden"}: ${esc(s.data.items.find(i => i.id === f.itemId)?.title || "Notice")}</span>${action("undo-feedback", "Undo", "text-button", `data-id="${esc(f.id)}"`)}</div>`).join("")}</div></details>` : ""}</div></details>`;
@@ -149,17 +170,19 @@ function changeReview(item: CampusItem, s: UIState): string {
       <p class="module-note">${esc(notice.sourceName)}${published ? ` · Published ${esc(published)}` : ""}</p>
       ${fieldEvidencePanel(notice, s.data.rawMessages, false, item.id)}</section>`;
   };
+  const proposal = arrangement(item, "Proposed arrangement");
   const comparisons = candidates.map(current => {
     const blocked = changeBlocked(item, current, s.data.rawMessages);
     const attrs = `data-id="${esc(item.id)}" data-current="${esc(current.id)}"`;
-    return `<div class="change-candidate">${arrangement(current, candidates.length > 1 ? "Possible current arrangement" : "Current arrangement")}
+    const currentArrangement = arrangement(current, candidates.length > 1 ? "Possible current arrangement" : "Current arrangement");
+    return `<div class="change-candidate">${candidates.length === 1 ? `<div class="change-grid">${currentArrangement}${proposal}</div>` : currentArrangement}
       ${blocked ? `<p class="warning-text">${esc(blocked)}</p>` : ""}
       <div class="change-actions">${action("apply-change", "Confirm change", "button primary", `${attrs}${blocked ? " disabled" : ""}`)}
       ${action("decline-change", "Keep current", "button secondary", attrs)}</div></div>`;
   }).join("");
   return `<section class="conflict-box change-review"><h3>Review schedule change</h3>
     ${candidates.length > 1 ? "<p>Choose which arrangement this notice changes.</p>" : ""}
-    ${arrangement(item, "Proposed arrangement")}${comparisons}<div class="change-actions">
+    ${candidates.length !== 1 ? proposal : ""}${comparisons}<div class="change-actions">
     ${action("defer-change", "Review later", "button secondary", `data-id="${esc(item.id)}"`)}
     ${action("separate-change", "Keep as separate notice", "text-button", `data-id="${esc(item.id)}"`)}</div></section>`;
 }
@@ -193,6 +216,9 @@ export function phaseModal(s: UIState): string | null {
   const m = s.modal;
   if (m?.type === "raw") { const r = s.data.rawMessages.find(r => r.id === m.id); return r ? rawDialog(r, s, m) : '<h2 id="dialog-title">Original not found.</h2>'; }
   if (m?.type === "edit") return `<div class="modal-eyebrow">MANUAL CORRECTION · ORIGINAL PRESERVED</div><h2 id="dialog-title">Check the details.</h2><p class="module-note">Use the original source. Blank means unknown. Correcting fields does not change the saved original or other versions.</p>${itemFields(m.item)}${m.error ? `<p class="form-error">${esc(m.error)}</p>` : ""}<div class="dialog-actions">${action("close-modal", "Cancel", "button secondary")}${action("save-edit", "Save reviewed details", "button primary")}</div>`;
-  if (m?.type === "ics") return `<div class="modal-eyebrow">ONE-TIME CALENDAR EXPORT</div><h2 id="dialog-title">Review ${m.count} selected item(s).</h2><p class="module-note">The file contains titles, times, locations and source references. It excludes private message text and grades. Import it yourself into Google, Outlook, or Apple Calendar; later changes do not automatically sync.</p><pre id="ics-preview" class="original-text raw-full">${esc(m.text)}</pre><div class="dialog-actions">${action("close-modal", "Back", "button secondary")}${action("download-ics", `${icon("download", 15)} Download .ics`, "button primary")}</div>`;
+  if (m?.type === "ics") return `<h2 id="dialog-title">Review calendar export</h2><p class="module-note">This is a one-time file. If an arrangement changes, update your external calendar after downloading the revised event.</p>
+    <ul class="calendar-preview-list">${m.entries.map(entry => `<li><strong>${esc(entry.title)}</strong><span>${esc(calendarLabel(entry))}</span>${entry.location ? `<span>${esc(entry.location)}</span>` : ""}${entry.url ? `<a href="${esc(entry.url)}" target="_blank" rel="noopener noreferrer">Source link</a>` : ""}</li>`).join("")}</ul>
+    <details class="calendar-file-preview"><summary>View .ics file</summary><pre id="ics-preview" class="original-text raw-full">${esc(m.text)}</pre></details>
+    <div class="dialog-actions">${action("close-modal", "Back", "button secondary")}${action("download-ics", `${icon("download", 15)} Download .ics`, "button primary")}</div>`;
   return null;
 }

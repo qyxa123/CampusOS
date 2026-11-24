@@ -1,6 +1,6 @@
 import { AI_EXTRACTION_STATUSES, EVIDENCE_FIELDS, INTERESTS } from "./types.ts";
 import type { AppData, CampusItem, ImportInput, Preferences, RawMessage } from "./types.ts";
-import { validDay, validTime } from "./dates.ts";
+import { matchingCampusInstant, validDay, validTime } from "./dates.ts";
 import { defaultGradeBook, validateGradeBook } from "./grades.ts";
 import { normalizePlanner } from "./planner.ts";
 import { normalizeChoices } from "./preferences.ts";
@@ -74,6 +74,8 @@ export function validateItem(value: unknown): CampusItem | null {
     ...(v.sourceEventId !== undefined ? { sourceEventId: shortText("sourceEventId", 200) } : {}),
     course: shortText("course", 100), section: shortText("section", 30), academicType: ["quiz", "exam", "homework", "office_hours", "course_notice"].includes(String(v.academicType)) ? v.academicType : null,
     scope: shortText("scope", 1000), price: shortText("price"), conditions: shortText("conditions", 1000), registrationUrl: safeUrl(v.registrationUrl), previousSchedule: shortText("previousSchedule", 1000),
+    startsAt: matchingCampusInstant(v.startsAt, v.date, v.time), endsAt: matchingCampusInstant(v.endsAt, v.endDate || v.date, v.endTime),
+    dueAt: matchingCampusInstant(v.dueAt, v.deadline, v.deadlineTime),
     endDate: v.endDate || null, endTime: v.endTime || null, aiImportant: v.aiImportant === true,
     aiImportanceQuote: shortText("aiImportanceQuote", 500),
     reviewState: ["unreviewed", "verified", "conflict"].includes(String(v.reviewState)) ? v.reviewState : "unreviewed",
@@ -149,20 +151,33 @@ export function fingerprint(item: Pick<CampusItem, "title" | "date" | "deadline"
     item.eventStatus || "scheduled", item.endDate || null, item.endTime || null, item.mode === "example", item.sourceEventId ? [item.sourceName, item.sourceEventId] : null]);
 }
 export function mergeItems(existing: CampusItem[], incoming: CampusItem[]): { items: CampusItem[]; added: number; duplicates: number; mapping: Record<string, string> } {
-  const keys = new Map(existing.map((item, index) => [fingerprint(item), index]));
-  for (const [index, item] of existing.entries()) if (!item.historicalOf) keys.set(fingerprint(item), index);
+  const keys = new Map<string, number[]>();
+  for (const [index, item] of existing.entries()) {
+    const key = fingerprint(item);
+    const indices = keys.get(key) || [];
+    if (item.historicalOf) indices.push(index);
+    else indices.unshift(index);
+    keys.set(key, indices);
+  }
+  const instantFields = ["startsAt", "endsAt", "dueAt"] as const;
   const items = existing.map(i => ({ ...i })); const mapping: Record<string, string> = {};
   let added = 0;
   for (const item of incoming) {
     const key = fingerprint(item);
-    const index = keys.get(key);
+    const indices = keys.get(key) || [];
+    const index = indices.find(i => {
+      const existing = items[i];
+      if (existing.historicalOf && !item.rawMessageIds?.some(id => existing.rawMessageIds?.includes(id))) return false;
+      return instantFields.every(field => !item[field] || !existing[field] || item[field] === existing[field]);
+    });
     if (index !== undefined) {
       items[index] = { ...items[index], rawMessageIds: [...new Set([...(items[index].rawMessageIds || []), ...(item.rawMessageIds || [])])],
         fieldEvidence: mergeFieldEvidence(items[index], item), aiImportant: Boolean(items[index].aiImportant || item.aiImportant),
+        startsAt: items[index].startsAt || item.startsAt || null, endsAt: items[index].endsAt || item.endsAt || null, dueAt: items[index].dueAt || item.dueAt || null,
         aiImportanceQuote: items[index].aiImportanceQuote || item.aiImportanceQuote || null };
       mapping[item.id] = items[index].id; continue;
     }
-    keys.set(key, items.length); items.push(item); mapping[item.id] = item.id; added++;
+    keys.set(key, [items.length, ...indices]); items.push(item); mapping[item.id] = item.id; added++;
   }
   return { items, added, duplicates: incoming.length - added, mapping };
 }

@@ -568,6 +568,7 @@ test("a Quiz schedule change is confirmed once across Dashboard, Coursework and 
     ui.dom.window.Storage.prototype.setItem = () => { throw new Error("simulated quota"); };
     ui.click('[data-action="apply-change"]');
     assert.ok(ui.doc.querySelector(".change-review"));
+    assert.match(ui.doc.querySelector('#app-dialog [role="alert"]').textContent, /Saving failed/);
     assert.equal(ui.data().items.find(item => item.id === currentId).date, "2026-12-14");
     ui.dom.window.Storage.prototype.setItem = setItem;
     ui.click('[data-action="apply-change"]');

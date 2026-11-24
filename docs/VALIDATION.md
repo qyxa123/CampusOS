@@ -174,3 +174,62 @@ and surfaced the mock's lab-clearance alert. The optional practice Quiz still
 triggered the keyword rule. These scores describe the fixtures and injected
 responses. Live evaluation reported `OPENAI_API_KEY unconfigured`.
 All 56 core/API tests, 27 DOM tests, typecheck and offline packaging passed.
+
+## P0-5 release checks
+
+The desktop checkout passed these checks on macOS 26.6.2 with Node.js 25.2.1
+and Next.js 16.4.6.
+
+| Check | Result |
+| --- | --- |
+| `npm ci` | Installed the locked dependencies |
+| `npm test` | 61 passed, including source identity, revisions, grade inputs, reconciliation and calendar edge cases |
+| `npm run test:dom` | 27 passed, including reload, legacy recovery and failed-write retry |
+| `npm run preview:build` | Built the offline HTML from shared client and core modules |
+| `npm run build` and `npm run typecheck` | Both passed, using the default Turbopack build |
+| `npm run test:browser` | Four scenarios passed in Chrome 158.0.8127.38, including desktop 1440 × 1000, mobile layout 390 × 844, offline HTML and the source/registration fixture |
+| `npm run evaluate:notices` | Reproduced all 11 fixture results above |
+
+The browser suite starts the production application on a loopback port and
+fixes the browser clock at 2026-12-09. It verifies pasted originals, text and
+Markdown uploads, the two sourced Quiz schedules, keyboard focus on the
+highlighted excerpt, Escape focus restoration, the confirmed schedule after a
+reload, course and type filters, and the downloaded calendar file. The export
+kept the same UID and advanced the revision to sequence 1. It excluded the
+ambiguous clock and the original room. The link test opened a simulated
+registration page in a separate tab.
+
+Two issues reproduced during browser validation were fixed. The import
+metadata disclosure had been interrupted by a form re-render on blur. The
+production API now recognizes the matching inbound loopback Host and port
+when Next.js normalizes the internal request URL. Cross-origin requests retain
+the same-origin check.
+
+### Calendar client replay
+
+The browser generated `test-results/campusos-qa.ics` and
+`test-results/campusos-date-cases.ics`. Both were imported into a fresh local
+khal 0.14.1 calendar configured for `America/New_York`. The client listed
+three events.
+
+| Fixture | Parsed file | Observed in khal |
+| --- | --- | --- |
+| Quiz 3 after confirmation | `DTSTART:20261212T000000Z` | 2026-12-11 19:00, `[EXAMPLE] Quiz 3` |
+| Date-only coursework | `DTSTART;VALUE=DATE:20261212` | 2026-12-12, all-day `[EXAMPLE] Deadline: 作业, 第三章; A\B` |
+| Summer Quiz | `DTSTART:20260701T230000Z` | 2026-07-01 19:00, `[EXAMPLE] Summer Quiz` |
+
+To reproduce with khal, create a temporary calendar directory and set that
+absolute path under a calendar named `campusos-qa` in `khal.conf`. Set
+`local_timezone` and `default_timezone` to `America/New_York` and use a
+temporary SQLite path. Run from the source directory after the browser suite.
+
+```sh
+khal -c /path/to/khal.conf import -a campusos-qa --batch test-results/campusos-qa.ics test-results/campusos-date-cases.ics
+khal -c /path/to/khal.conf list -df '{date}' -f '{start-time} {title}' 2026-12-11 2026-12-13
+khal -c /path/to/khal.conf list -df '{date}' -f '{start-time} {title}' 2026-07-01 2026-07-02
+```
+
+The live model evaluation awaits an API key. The school source pilot, real
+attachment parsing, browser microphone, and import into Apple Calendar,
+Google Calendar or Outlook remain unverified. The simulated source and RSVP
+checks used only local fixture data.

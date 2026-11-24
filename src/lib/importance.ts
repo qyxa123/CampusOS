@@ -16,6 +16,8 @@ export function isOverdue(item: CampusItem, now = new Date()): boolean {
   if (item.completed || item.eventStatus === "cancelled" || item.historicalOf || item.pendingChange) return false;
   const date = item.deadline || (["quiz", "exam", "homework"].includes(item.academicType || "") ? item.date : null);
   const time = item.deadline ? item.deadlineTime : item.time;
+  const instant = item.deadline ? item.dueAt : item.startsAt;
+  if (date && instant) return Date.parse(instant) < now.getTime();
   const today = dayKey(now);
   return Boolean(date && (date < today || date === today && time && time < campusTime(now)));
 }

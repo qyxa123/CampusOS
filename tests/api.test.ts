@@ -12,6 +12,13 @@ test("same-origin loopback requests are allowed; public hosts and foreign origin
   assert.equal(isLocalRequest(new Request("https://campus.example/api/status")), false);
   assert.equal(isLocalRequest(new Request("http://localhost:3000/api/status", { headers: { "Sec-Fetch-Site": "cross-site" } })), false);
 });
+test("Next's normalized localhost URL preserves the incoming loopback origin and port", () => {
+  const isAllowed = (host: string, origin: string) => isLocalRequest(new Request("http://localhost:3000/api/extract", { headers: { Host: host, Origin: origin } }));
+  assert.equal(isAllowed("127.0.0.1:3000", "http://127.0.0.1:3000"), true);
+  assert.equal(isAllowed("127.0.0.1:3000", "http://localhost:3000"), false);
+  assert.equal(isAllowed("127.0.0.1:3001", "http://127.0.0.1:3001"), false);
+  assert.equal(isAllowed("other.example:3000", "http://other.example:3000"), false);
+});
 test("status never exposes API credentials or claims cloud connections", async () => {
   const result = await statusHandler(new Request("http://localhost:3000/api/status")).json();
   assert.equal(result.storage, "browser"); assert.equal(result.authentication, false);

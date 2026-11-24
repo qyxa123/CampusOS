@@ -14,22 +14,17 @@ The project is a TypeScript modular monolith. Next.js owns the route boundary. A
 | AI extraction | `src/server/ai/extract.ts` | OpenAI Responses API, opt-in, server-only key |
 | Calendar file import | `src/lib/calendar-import.ts` | Reads locally and retains the source file text |
 | Schedule advice | `src/lib/advice.ts` and `src/server/ai/advice.ts` | Local schedule check with opt-in model advice |
-| Local storage | `campus-compass:v1` localStorage key | One browser/origin; no authentication or cross-device sync |
+| Local storage | `campus-compass:v2` localStorage key with v1 migration | One browser/origin; no authentication or cross-device sync |
 | Future database | SQL migration | Prepared only; no adapter wired |
 
 ## Notice lifecycle
 
-1. A user explicitly pastes or opens a notice; no mailbox or chat group is read automatically.
-2. Import limits and URL schemes are checked.
-3. Local rules or an explicitly selected, configured AI service extract candidate notices.
-4. The user reviews candidates and selects which to add. Editing original text and re-extracting is available before confirmation.
-5. Stable field fingerprints skip duplicate sessions while retaining different dates, times, deadlines, or locations.
-6. Notices are persisted in this browser, preserving original content and provenance.
-7. Ranking applies the chosen learning weight, selected interest matches, near-date boosts, and a protected two-day deadline boost. Expired deadlines and prior-day events leave the active feed. A deadline without a time remains active through that Eastern calendar day.
-
-A calendar file follows the same save and review steps. The app reads event times directly, converts them to Eastern time, and keeps the full file on its original record. Canvas assignment events enter the Coursework view with the due date from the file. Calendar event IDs help identify revisions of the same source event. Entries with recurrence rules remain available in the original file and are reported in the review.
-
-The learning/life slider controls ranking weight, not an exact quota. Interest count is capped when scoring. Sorting is deterministic, and each card gives a human-readable reason. A selected balance does not automatically train or fine-tune a model.
+1. A student pastes or opens a notice and can supply a course, section, publication time and source time zone.
+2. The repository saves the original text and capture metadata before extraction. Inbox retains originals across extraction failures, retries and source revisions.
+3. Local rules extract facts and exact source excerpts. The optional model pass can add importance signals. The server checks proposed fields against the original and returns a labeled local result on provider failure or empty output.
+4. The student can correct candidates before adding them. Source citations point to offsets in a specific saved message. Manual corrections carry their own provenance.
+5. Matching uses available source identifiers and course, section, assessment and schedule information. Pending updates keep the current schedule visible until the student confirms, defers or retains a separate notice. Confirmation advances the existing item ID and preserves its earlier schedule and source evidence.
+6. Dashboard, Coursework, Calendar and Compass use the same current items. Important changes and overdue coursework have priority independent of the activity recommendations. Calendar export uses confirmed, selected items and retains source-backed time precision and UID.
 
 ## Data provenance
 

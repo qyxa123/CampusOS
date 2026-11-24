@@ -11,8 +11,19 @@ function json(data: unknown, status = 200): Response {
 export function isLocalRequest(request: Request): boolean {
   const url = new URL(request.url);
   if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return false;
+  const host = request.headers.get("host");
+  let browserOrigin = url.origin;
+  if (host !== null) {
+    if (!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(host)) return false;
+    try {
+      const incoming = new URL(`${url.protocol}//${host}`);
+      if (incoming.port !== url.port) return false;
+      browserOrigin = incoming.origin;
+    } catch { return false; }
+  }
+  // Next may construct the request URL with localhost for an incoming 127.0.0.1 Host.
   const origin = request.headers.get("origin");
-  return (!origin || origin === url.origin) && !["cross-site"].includes(request.headers.get("sec-fetch-site") || "");
+  return (!origin || origin === browserOrigin) && request.headers.get("sec-fetch-site") !== "cross-site";
 }
 export function statusHandler(request: Request): Response {
   if (!isLocalRequest(request)) return json({ error: "This prototype is available only on localhost." }, 403);

@@ -481,6 +481,30 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .dashboard-reason{font-size:12px;color:#4b5871;margin:5px 9px 0}
 .psu-layout .task-toolbar{flex-wrap:wrap;gap:10px}
 @media(max-width:540px){.attention-row{grid-template-columns:auto minmax(0,1fr)}.attention-row .attention-actions{grid-column:2;align-items:flex-start}.change-review{padding:10px}}
+
+.calendar-filters{margin:0 0 12px}
+.calendar-filters .compact-label{margin:0}
+.calendar-export{margin-top:16px;padding:15px 18px}
+.calendar-export summary,.calendar-file-preview summary{cursor:pointer;font-size:14px;font-weight:650}
+.calendar-export .module-note{margin:9px 0}
+.calendar-export-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.calendar-export-list{display:grid;gap:8px}
+.calendar-export-row{border:1px solid #dbe5f3;border-radius:7px;padding:9px 12px}
+.calendar-export-row label{display:flex;align-items:flex-start;gap:10px;font-size:13px;cursor:pointer}
+.calendar-export-row input{margin-top:3px;accent-color:#173b64}
+.calendar-export-row label small,.calendar-export-row>small{display:block;margin-top:3px;font-size:11px}
+.calendar-preview-list{padding:0;margin:12px 0;list-style:none}
+.calendar-preview-list li{display:grid;gap:6px;padding:12px 0;border-bottom:1px solid #dbe5f3}
+.calendar-preview-list a{text-decoration:underline}
+.calendar-file-preview{margin-top:14px}
+
+.psu-layout .app-dialog{margin:auto}
+.psu-layout .app-dialog .module-note{color:#536681}
+.psu-layout .app-dialog .warning-text{color:#884404}
+.psu-layout .app-dialog .import-example{display:flex;flex-direction:row;align-items:center;gap:8px}
+.change-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.change-grid .field-evidence dl{grid-template-columns:1fr}
+@media(max-width:540px){.change-grid{grid-template-columns:1fr}.change-grid .field-evidence dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body><div id="app"><div class="boot">Finding your campus compass…</div></div><script>"use strict";
 const __campusModules = Object.create(null);
 __campusModules["src/lib/dates.ts"] = (() => {
@@ -493,6 +517,13 @@ function dayKey(now = new Date(), timezone = CAMPUS_TIMEZONE)         {
 }
 function campusTime(now = new Date(), timezone = CAMPUS_TIMEZONE)         {
   return new Intl.DateTimeFormat("en-GB", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
+}
+
+function matchingCampusInstant(value         , date         , time         )                {
+  if (typeof value !== "string" || !validDay(date) || !validTime(time)) return null;
+  const instant = new Date(value);
+  if (!Number.isFinite(instant.getTime()) || instant.toISOString() !== value) return null;
+  return dayKey(instant) === date && campusTime(instant) === time ? value : null;
 }
 
 function wallTimeToUTC(date        , time        , timezone = CAMPUS_TIMEZONE)         {
@@ -540,7 +571,7 @@ function daysAway(day        , now = new Date())         {
   return Math.round((Date.parse(`${day}T12:00:00Z`) - Date.parse(`${dayKey(now)}T12:00:00Z`)) / 86_400_000);
 }
 
-return { CAMPUS_TIMEZONE, dayKey, campusTime, wallTimeToUTC, addDays, validDay, validTime, prettyDay, prettyTime, daysAway };
+return { CAMPUS_TIMEZONE, dayKey, campusTime, matchingCampusInstant, wallTimeToUTC, addDays, validDay, validTime, prettyDay, prettyTime, daysAway };
 })();
 __campusModules["src/lib/types.ts"] = (() => {
 const INTERESTS = ["Engineering", "AI & tech", "Research", "Career", "Sports", "Arts", "Community"]         ;
@@ -561,6 +592,9 @@ const INTERESTS = ["Engineering", "AI & tech", "Research", "Career", "Sports", "
                       
                           
                               
+                           
+                         
+                        
                           
                          
                      
@@ -1070,7 +1104,7 @@ return { sourceTimezone, sourceLocalTime, publication };
 __campusModules["src/lib/validation.ts"] = (() => {
 const {  AI_EXTRACTION_STATUSES, EVIDENCE_FIELDS, INTERESTS  } = __campusModules["src/lib/types.ts"];
                                                                                             
-const {  validDay, validTime  } = __campusModules["src/lib/dates.ts"];
+const {  matchingCampusInstant, validDay, validTime  } = __campusModules["src/lib/dates.ts"];
 const {  defaultGradeBook, validateGradeBook  } = __campusModules["src/lib/grades.ts"];
 const {  normalizePlanner  } = __campusModules["src/lib/planner.ts"];
 const {  normalizeChoices  } = __campusModules["src/lib/preferences.ts"];
@@ -1144,6 +1178,8 @@ function validateItem(value         )                    {
     ...(v.sourceEventId !== undefined ? { sourceEventId: shortText("sourceEventId", 200) } : {}),
     course: shortText("course", 100), section: shortText("section", 30), academicType: ["quiz", "exam", "homework", "office_hours", "course_notice"].includes(String(v.academicType)) ? v.academicType : null,
     scope: shortText("scope", 1000), price: shortText("price"), conditions: shortText("conditions", 1000), registrationUrl: safeUrl(v.registrationUrl), previousSchedule: shortText("previousSchedule", 1000),
+    startsAt: matchingCampusInstant(v.startsAt, v.date, v.time), endsAt: matchingCampusInstant(v.endsAt, v.endDate || v.date, v.endTime),
+    dueAt: matchingCampusInstant(v.dueAt, v.deadline, v.deadlineTime),
     endDate: v.endDate || null, endTime: v.endTime || null, aiImportant: v.aiImportant === true,
     aiImportanceQuote: shortText("aiImportanceQuote", 500),
     reviewState: ["unreviewed", "verified", "conflict"].includes(String(v.reviewState)) ? v.reviewState : "unreviewed",
@@ -1219,20 +1255,33 @@ function fingerprint(item                                                       
     item.eventStatus || "scheduled", item.endDate || null, item.endTime || null, item.mode === "example", item.sourceEventId ? [item.sourceName, item.sourceEventId] : null]);
 }
 function mergeItems(existing              , incoming              )                                                                                              {
-  const keys = new Map(existing.map((item, index) => [fingerprint(item), index]));
-  for (const [index, item] of existing.entries()) if (!item.historicalOf) keys.set(fingerprint(item), index);
+  const keys = new Map                  ();
+  for (const [index, item] of existing.entries()) {
+    const key = fingerprint(item);
+    const indices = keys.get(key) || [];
+    if (item.historicalOf) indices.push(index);
+    else indices.unshift(index);
+    keys.set(key, indices);
+  }
+  const instantFields = ["startsAt", "endsAt", "dueAt"]         ;
   const items = existing.map(i => ({ ...i })); const mapping                         = {};
   let added = 0;
   for (const item of incoming) {
     const key = fingerprint(item);
-    const index = keys.get(key);
+    const indices = keys.get(key) || [];
+    const index = indices.find(i => {
+      const existing = items[i];
+      if (existing.historicalOf && !item.rawMessageIds?.some(id => existing.rawMessageIds?.includes(id))) return false;
+      return instantFields.every(field => !item[field] || !existing[field] || item[field] === existing[field]);
+    });
     if (index !== undefined) {
       items[index] = { ...items[index], rawMessageIds: [...new Set([...(items[index].rawMessageIds || []), ...(item.rawMessageIds || [])])],
         fieldEvidence: mergeFieldEvidence(items[index], item), aiImportant: Boolean(items[index].aiImportant || item.aiImportant),
+        startsAt: items[index].startsAt || item.startsAt || null, endsAt: items[index].endsAt || item.endsAt || null, dueAt: items[index].dueAt || item.dueAt || null,
         aiImportanceQuote: items[index].aiImportanceQuote || item.aiImportanceQuote || null };
       mapping[item.id] = items[index].id; continue;
     }
-    keys.set(key, items.length); items.push(item); mapping[item.id] = item.id; added++;
+    keys.set(key, [items.length, ...indices]); items.push(item); mapping[item.id] = item.id; added++;
   }
   return { items, added, duplicates: incoming.length - added, mapping };
 }
@@ -1299,6 +1348,8 @@ function isOverdue(item            , now = new Date())          {
   if (item.completed || item.eventStatus === "cancelled" || item.historicalOf || item.pendingChange) return false;
   const date = item.deadline || (["quiz", "exam", "homework"].includes(item.academicType || "") ? item.date : null);
   const time = item.deadline ? item.deadlineTime : item.time;
+  const instant = item.deadline ? item.dueAt : item.startsAt;
+  if (date && instant) return Date.parse(instant) < now.getTime();
   const today = dayKey(now);
   return Boolean(date && (date < today || date === today && time && time < campusTime(now)));
 }
@@ -1356,7 +1407,7 @@ const CHANGE_TO = /\b(?:moved|rescheduled|postponed|extended|changed)\s+(?:from[
 const SCHEDULE_CUE = /\b(?:is|are|will be|takes? place|starts?|begins?|due|cancelled|canceled|scheduled|on)\b|改期|取消|延期|将于|截止/i;
 const PROSE_LABEL = /^\s*(?:title|subject|date|time|course|section|deadline(?: time)?|end (?:date|time)|location|venue|scope|coverage|previous|before|timezone|标题|主题|日期|时间|课程|班级|截止日期|截止时间|结束日期|结束时间|地点|考试范围|范围|原安排|时区)\s*[:：]/i;
 
-                                                                      
+                                                                                        
                                                                                                   
                                                              
 
@@ -1452,6 +1503,7 @@ function noticeSchedule(raw        , input             , academic         )     
     const clockSource = labeledClock || (datePart && pairedClock(raw, datePart));
     const clock = parseNoticeClock(labeledClock?.value || clockSource?.quote);
     let time = null;
+    let iso                    ;
     if (date && clock) {
       const zone = clock.zone || configuredZone || (labeledDate ? CAMPUS_TIMEZONE : null);
       if (zone) {
@@ -1459,11 +1511,12 @@ function noticeSchedule(raw        , input             , academic         )     
           const instant = new Date(wallTimeToUTC(date, clock.time, zone));
           date = dayKey(instant);
           time = campusTime(instant);
+          iso = instant.toISOString();
         } catch { /* the supplied clock time is ambiguous or does not exist */ }
       }
     }
     facts[dateKey] = { start: dateSource.start, quote: dateSource.quote, value: date };
-    if (clockSource) facts[timeKey] = { start: clockSource.start, quote: clockSource.quote, value: time };
+    if (clockSource) facts[timeKey] = { start: clockSource.start, quote: clockSource.quote, value: time, instant: iso };
   };
   read("date", "time", "date|日期", "time|时间", prose && !prose.deadline ? prose.date : undefined);
   read("deadline", "deadlineTime", "deadline|截止日期", "deadline time|截止时间", prose?.deadline ? prose.date : undefined);
@@ -1476,14 +1529,16 @@ function noticeSchedule(raw        , input             , academic         )     
     const date = day ? parseNoticeDay(day.quote, base) : null;
     const clock = parseNoticeClock(endTime.value);
     let value = null;
+    let iso                    ;
     if (date && clock) {
       try {
         const instant = new Date(wallTimeToUTC(date, clock.time, clock.zone || configuredZone || CAMPUS_TIMEZONE));
         value = campusTime(instant);
+        iso = instant.toISOString();
         if (dayKey(instant) !== facts.date.value) facts.endDate = { ...endTime, value: dayKey(instant) };
       } catch { /* keep unresolved time for review */ }
     }
-    facts.endTime = { ...endTime, value };
+    facts.endTime = { ...endTime, value, instant: iso };
   }
   return facts;
 }
@@ -1543,6 +1598,7 @@ function extractLocal(input             , now = new Date())               {
       kind: deadline ? "deadline" : /apply|application|internship|scholarship|招募|申请/.test(raw.toLowerCase()) ? "opportunity" : date ? "event" : "announcement",
       interests, date, time: schedule.time?.value ?? null,
       deadline, deadlineTime: schedule.deadlineTime?.value ?? null,
+      startsAt: schedule.time?.instant, endsAt: schedule.endTime?.instant, dueAt: schedule.deadlineTime?.instant,
       location: location && !isUnknownFact(location.value.replace(/^the\s+/i, "")) ? location.value.slice(0, 200) : null,
       sourceKind: input.sourceKind, sourceName: input.sourceName,
       sourceUrl: input.sourceUrl || safeUrl(field("url|link|链接")), originalText: raw.trim(),
@@ -1571,7 +1627,7 @@ return { parseTime, extractLocal };
 })();
 __campusModules["src/lib/calendar.ts"] = (() => {
                                              
-const {  addDays, CAMPUS_TIMEZONE, validDay, wallTimeToUTC: resolveWallTime  } = __campusModules["src/lib/dates.ts"];
+const {  addDays, CAMPUS_TIMEZONE, matchingCampusInstant, validDay, wallTimeToUTC: resolveWallTime  } = __campusModules["src/lib/dates.ts"];
 const {  safeUrl  } = __campusModules["src/lib/validation.ts"];
 const {  isCurrentNotice  } = __campusModules["src/lib/notice-changes.ts"];
 
@@ -1580,6 +1636,7 @@ const {  isCurrentNotice  } = __campusModules["src/lib/notice-changes.ts"];
                                                                                             
                                                                                                  
                          
+                                                           
  
 function calendarEntries(items              , timezone = CAMPUS_TIMEZONE)                  {
   const out                  = [];
@@ -1596,10 +1653,16 @@ function calendarEntries(items              , timezone = CAMPUS_TIMEZONE)       
         date, time, endDate: type === "event" ? item.endDate || null : null, endTime: type === "event" ? item.endTime || null : null,
         timezone, location: item.location, url: safeUrl(item.registrationUrl || item.sourceUrl), sourceName: item.sourceName,
         example: item.mode === "example", cancelled: false, revision: item.revision || 0,
+        startInstant: timezone === CAMPUS_TIMEZONE ? matchingCampusInstant(type === "event" ? item.startsAt : item.dueAt, date, time) : null,
+        endInstant: timezone === CAMPUS_TIMEZONE && type === "event" ? matchingCampusInstant(item.endsAt, item.endDate || date, item.endTime) : null,
         blocked: item.reviewState === "conflict" ? "Conflicting details: review and confirm this item first." : item.reviewState !== "verified" ? "Review and confirm these details before export." : unresolvedClock ? "The original states a clock time that still needs review." : null };
-      if (time && !entry.blocked) { try { wallTimeToUTC(date, time, timezone); } catch (error) { entry.blocked = (error         ).message; } }
-      if (entry.endTime && !entry.blocked) {
-        try { if (!time || wallTimeToUTC(entry.endDate || date, entry.endTime, timezone) <= wallTimeToUTC(date, time, timezone)) entry.blocked = "The end must be after the start; correct the details."; }
+      if (!entry.blocked) {
+        try {
+          const start = time ? calendarEpoch(entry, false) : null;
+          if (entry.endTime && (start === null || calendarEpoch(entry, true) <= start) || !time && entry.endDate && entry.endDate < date) {
+            entry.blocked = "The end must be after the start; correct the details.";
+          }
+        }
         catch (error) { entry.blocked = (error         ).message; }
       }
       out.push(entry);
@@ -1608,6 +1671,12 @@ function calendarEntries(items              , timezone = CAMPUS_TIMEZONE)       
   return out.sort((a, b) => `${a.date}T${a.time || "00:00"}`.localeCompare(`${b.date}T${b.time || "00:00"}`) || a.id.localeCompare(b.id));
 }
 const wallTimeToUTC = resolveWallTime;
+function calendarEpoch(entry               , end         )         {
+  const instant = end ? entry.endInstant : entry.startInstant;
+  const day = end ? entry.endDate || entry.date : entry.date;
+  const time = end ? entry.endTime : entry.time;
+  return instant ? Date.parse(instant) : wallTimeToUTC(day, time , entry.timezone);
+}
 function escapeICSText(text        )         {
   return text.replace(/\\/g, "\\\\").replace(/\r\n|\r|\n/g, "\\n").replace(/;/g, "\\;").replace(/,/g, "\\,");
 }
@@ -1628,8 +1697,8 @@ function exportICS(entries                 , now = new Date())         {
     if (entry.blocked || !validDay(entry.date)) throw new Error(entry.blocked || "An item has an invalid date.");
     lines.push("BEGIN:VEVENT", `UID:${encodeURIComponent(entry.id)}@campus-compass.local`, `DTSTAMP:${timestamp(now.getTime())}`, `SEQUENCE:${entry.revision}`);
     if (entry.time) {
-      lines.push(`DTSTART:${timestamp(wallTimeToUTC(entry.date, entry.time, entry.timezone))}`);
-      if (entry.endTime) lines.push(`DTEND:${timestamp(wallTimeToUTC(entry.endDate || entry.date, entry.endTime, entry.timezone))}`);
+      lines.push(`DTSTART:${timestamp(calendarEpoch(entry, false))}`);
+      if (entry.endTime) lines.push(`DTEND:${timestamp(calendarEpoch(entry, true))}`);
     } else {
       lines.push(`DTSTART;VALUE=DATE:${entry.date.replaceAll("-", "")}`);
       lines.push(`DTEND;VALUE=DATE:${addDays(entry.endDate || entry.date, 1).replaceAll("-", "")}`);
@@ -1655,7 +1724,7 @@ const {  academicType  } = __campusModules["src/lib/importance.ts"];
 const {  MAX_CALENDAR_ITEMS, safeUrl  } = __campusModules["src/lib/validation.ts"];
 
                                                                                 
-                                                             
+                                                                               
 const unescapeText = (text        ) => text.replace(/\\([nN,;\\])/g, (_, value) => /n/i.test(value) ? "\n" : value);
 
 function eventFields(raw        )                             {
@@ -1689,8 +1758,8 @@ function readDate(field                           )                      {
   try {
     const instant = utc
       ? new Date(`${date}T${time}:${second}Z`)
-      : new Date(wallTimeToUTC(date, time, zone === "Eastern Standard Time" ? CAMPUS_TIMEZONE : zone));
-    return { date: dayKey(instant), time: campusTime(instant) };
+      : new Date(wallTimeToUTC(date, time, zone === "Eastern Standard Time" ? CAMPUS_TIMEZONE : zone) + Number(second) * 1000);
+    return { date: dayKey(instant), time: campusTime(instant), instant: instant.toISOString() };
   } catch {
     return null;
   }
@@ -1725,12 +1794,13 @@ function extractCalendarFile(input             , now = new Date())              
     const assignment = /assignment|quiz|discussion-topic/i.test(uid);
     const type = academicType(title) || (assignment ? "homework" : course ? "course_notice" : null);
     const sourceUrl = safeUrl(value("URL")) || input.sourceUrl;
-    const hasEnd = end && endDate && (endDate > start.date || endDate === start.date && start.time && end.time && end.time > start.time);
+    const hasEnd = end && endDate && (start.instant && end.instant ? end.instant > start.instant : !start.time && !end.time && endDate >= start.date);
     const item             = {
       id: `import-${crypto.randomUUID()}`, title: title.slice(0, 200), summary: (value("DESCRIPTION") || title).slice(0, 1000),
       category: type ? "learning" : "life", kind: assignment ? "deadline" : "event", interests: [],
       date: assignment ? null : start.date, time: assignment ? null : start.time,
       deadline: assignment ? start.date : null, deadlineTime: assignment ? start.time : null,
+      startsAt: assignment ? null : start.instant, dueAt: assignment ? start.instant : null, endsAt: !assignment && hasEnd ? end?.instant : null,
       endDate: !assignment && hasEnd ? endDate : null, endTime: !assignment && hasEnd ? end?.time || null : null,
       location: value("LOCATION").slice(0, 200) || null, course, academicType: type,
       sourceKind: input.sourceKind, sourceName: input.sourceName, sourceUrl, sourceEventId, originalText: raw,
@@ -1874,7 +1944,7 @@ __campusModules["src/lib/reconciliation.ts"] = (() => {
                                                                                                                                           
                                                                                                                                                                         
                                                                                                                   
-                                                                                                                                                                                                                  
+                                                                                                                                                                                                                             
 function reconcileSource(manifest                , stored                      )                  {
   const result                  = { status: "checked", missing: [], outdated: [], bodyMissing: [], attachmentsMissing: [], retry: [], notes: [manifest.note] };
   if (manifest.coverage === "unavailable") { result.status = "unverifiable"; result.notes.push("Source inventory cannot be accessed. No completeness claim can be made."); return result; }
@@ -1895,15 +1965,17 @@ function reconcileSource(manifest                , stored                      )
   if (result.missing.length || result.outdated.length || result.bodyMissing.length || result.attachmentsMissing.length || !manifest.paginationComplete || manifest.coverage !== "full" || manifest.entries.some(e => !e.bodyAvailable || e.attachments.some(a => !a.available))) result.status = "partial";
   return result;
 }
-const SIMULATION_SCENARIOS = ["complete", "missing", "outdated", "attachment", "partial", "unavailable"]         ;
+const SIMULATION_SCENARIOS = ["complete", "missing", "outdated", "attachment", "partial", "unavailable", "connection-failed"]         ;
                                                                      
 function simulatedCheck(scenario                    )                  {
   const manifest                 = { sourceId: "SIMULATED-SOURCE", entries: [
     { id: "message-1", version: "2", bodyAvailable: true, attachments: [{ id: "attachment-1", available: true }] },
     { id: "message-2", version: "1", bodyAvailable: true, attachments: [] }
   ], paginationComplete: scenario !== "partial", coverage: scenario === "unavailable" ? "unavailable" : scenario === "partial" ? "partial" : "full", note: "SIMULATION ONLY. This is a controlled fixture, not a school account or live connector." };
-  let stored                       = [{ id: "message-1", version: scenario === "outdated" ? "1" : "2", bodyStored: true, attachmentIds: scenario === "attachment" ? [] : ["attachment-1"] }, { id: "message-2", version: "1", bodyStored: true, attachmentIds: [] }];
-  if (scenario === "missing") stored = stored.filter(r => r.id !== "message-2");
+  const stored                       = [{ id: "message-1", version: scenario === "outdated" ? "1" : "2", bodyStored: true, attachmentIds: scenario === "attachment" ? [] : ["attachment-1"] }, { id: "message-2", version: "1", bodyStored: true, attachmentIds: [] }];
+  if (scenario === "connection-failed") return { status: "failed", missing: [], outdated: [], bodyMissing: [], attachmentsMissing: [],
+    retry: ["Retry the fixture connection"], notes: [manifest.note, "Connection failed before the source inventory could be read."] };
+  if (scenario === "missing") stored[1] = { id: "other-message", version: "1", bodyStored: true, attachmentIds: [] };
   return reconcileSource(manifest, stored);
 }
 
@@ -2233,6 +2305,7 @@ __campusModules["src/client/phase1.ts"] = (() => {
 const {  action, esc  } = __campusModules["src/client/html.ts"];
 const {  icon  } = __campusModules["src/client/icons.ts"];
 const {  calendarEntries, wallTimeToUTC  } = __campusModules["src/lib/calendar.ts"];
+                                                        
 const {  calculateGrade  } = __campusModules["src/lib/grades.ts"];
 const {  dayKey, daysAway, prettyDay, prettyTime  } = __campusModules["src/lib/dates.ts"];
 const {  evaluateImportance, importantItems, isOverdue, rawForItem  } = __campusModules["src/lib/importance.ts"];
@@ -2284,11 +2357,12 @@ function importantPanel(s         )         {
   const changes = rows.slice(0, 8).map(({ item, importance }) => {
     const old = item.pendingChange && s.data.items.find(candidate => isCurrentNotice(candidate) && item.relatedItemIds?.includes(candidate.id));
     const label = item.pendingChange ? "Review change" : "View notice";
+    const updated = !item.pendingChange && (item.eventStatus === "rescheduled" || item.eventStatus === "cancelled");
     return `<article class="attention-row ${importance.overdue ? "overdue" : ""}">
       <span class="attention-marker">${icon(importance.overdue ? "clock" : "flag", 18)}</span><div>${badges(item)}
       ${action("detail", `<h3>${esc(item.title)}</h3>`, "card-title", `data-id="${esc(item.id)}"`)}
-      <p>${old ? `Current ${esc(scheduleLabel(old, s.now))} → Proposed ${esc(scheduleLabel(item, s.now))}` : esc(importance.reasons[0])}</p>
-      ${item.pendingChange ? `<small>${esc(item.sourceName)}${item.location ? ` · ${esc(item.location)}` : " · Location needs review"}</small>` : ""}</div>
+      <p>${old ? `Current ${esc(scheduleLabel(old, s.now))} → Proposed ${esc(scheduleLabel(item, s.now))}` : updated ? `Current ${esc(scheduleLabel(item, s.now))}` : esc(importance.reasons[0])}</p>
+      ${item.pendingChange || updated ? `<small>${esc(item.sourceName)}${item.location ? ` · ${esc(item.location)}` : " · Location needs review"}</small>` : ""}</div>
       <div class="attention-actions">${action("detail", label, "text-button", `data-id="${esc(item.id)}" aria-label="${label} for ${esc(item.title)}"`)}</div></article>`;
   }).join("");
   const originals = raws.slice(0, 4).map(raw => `<article class="attention-row"><span class="attention-marker">${icon("file", 18)}</span><div>
@@ -2322,18 +2396,37 @@ function dashboard(s         )         {
     ${section("Clubs & activities", "", cards(activities, "No upcoming activities."), "activities")}
     ${section("Campus updates & opportunities", "", cards(news, "No campus updates."), "updates")}`;
 }
-function calendarPage(s         )         {
-  const items = phaseItems(s); const entries = calendarEntries(items, s.data.profile.timezone).filter(e => (s.calendarType || "all") === "all" || e.type === s.calendarType);
-  const selected = new Set(s.selectedCalendar || []);
-  const groups = [...new Set(entries.map(e => e.date))];
-  return `<p class="page-intro">Select dated items to save to Google, Outlook, or Apple Calendar using a one-time .ics file. Changes will not sync automatically.</p><div class="module-toolbar">${courseFilter(s)}<label class="compact-label">Type<select id="calendar-type"><option value="all">Events & deadlines</option><option value="event" ${s.calendarType === "event" ? "selected" : ""}>Events</option><option value="deadline" ${s.calendarType === "deadline" ? "selected" : ""}>Deadlines</option></select></label>${action("calendar-select", "Select exportable items in view", "button secondary")}${action("calendar-preview", `Preview .ics (${selected.size})`, "button primary", selected.size ? "" : "disabled")}</div><p class="module-note">Eastern time · date-only items remain date-only · unknown dates are excluded · conflicts require review.</p>
-    ${groups.map(date => `<section class="calendar-day"><h2>${prettyDay(date, s.now)} <small>${date}</small></h2><div class="panel">${entries.filter(e => e.date === date).map(e => `<div class="calendar-row"><input type="checkbox" data-calendar-id="${esc(e.id)}" aria-label="Select ${esc(e.title)}" ${selected.has(e.id) ? "checked" : ""} ${e.blocked ? "disabled" : ""}/><span class="calendar-time">${e.time ? `${prettyTime(e.time)}<small>ET</small>` : "Date only"}</span><div>${action("detail", `<h3>${esc(e.title)}</h3>`, "card-title", `data-id="${esc(e.itemId)}"`)}<p>${e.type === "deadline" ? "Deadline" : "Event"}${e.cancelled ? " · CANCELLED" : ""} · ${esc(e.location || "Location not provided")}</p>${e.blocked ? `<small class="warning-text">${esc(e.blocked)}</small>` : ""}</div></div>`).join("")}</div></section>`).join("") || empty("There are no dated items in this filter. Undated messages remain in All notices.")}
-    <p class="module-note">${items.filter(i => !i.date && !i.deadline).length} undated items remain outside the calendar. Export contains selected titles, schedule, location and source reference, never private message text or grades.</p>`;
+function visibleCalendarEntries(s         )                  {
+  const type = s.calendarType || "all";
+  const accepted = new Set(s.data.planner.activityIds);
+  const items = phaseItems(s).filter(item => isAcademic(item) || accepted.has(item.id));
+  const pending = new Set(s.data.items.filter(item => item.pendingChange).flatMap(item => item.relatedItemIds || []));
+  const academicIds = new Set(items.filter(isAcademic).map(item => item.id));
+  return calendarEntries(items, s.data.profile.timezone)
+    .filter(entry => type === "all" || entry.type === type || type === "activity" && !academicIds.has(entry.itemId))
+    .map(entry => pending.has(entry.itemId) && !entry.blocked ? { ...entry, blocked: "Review the pending change before export." } : entry);
 }
-function academicsPage(s         )         {
-  const items = phaseItems(s).filter(i => i.academicType || i.course);
-  const courses = [...new Set(items.map(i => i.course || "Course not specified"))];
-  return `<div class="module-toolbar">${courseFilter(s)}${action("navigate", `Grade what-if ${icon("arrow", 15)}`, "button secondary", 'data-view="grades"')}</div><p class="module-note">Course identity is separate from your interests. Example courses are fictional; your enrolled courses can be entered under Your balance.</p>${courses.map(course => `<section class="dashboard-section"><div class="section-title"><h2>${esc(course)}</h2></div><div class="module-cards">${items.filter(i => (i.course || "Course not specified") === course).map(i => tile(i, s)).join("")}</div></section>`).join("") || empty("No course notices in this filter. Import a notice or add a course field manually.")}`;
+
+function calendarLabel(entry               )         {
+  return `${entry.date} · ${entry.time ? `${prettyTime(entry.time)} ET` : "Date only"}${entry.endTime ? ` – ${entry.endDate && entry.endDate !== entry.date ? `${entry.endDate} ` : ""}${prettyTime(entry.endTime)} ET` : entry.endDate && entry.endDate !== entry.date ? ` – ${entry.endDate}` : ""}`;
+}
+
+function calendarPage(s         , board        )         {
+  const entries = visibleCalendarEntries(s);
+  const selected = new Set(s.selectedCalendar);
+  const count = entries.filter(entry => selected.has(entry.id) && !entry.blocked).length;
+  const types = [["all", "All plans"], ["event", "Events"], ["deadline", "Deadlines"], ["activity", "Campus activities"]];
+  return `<div class="module-toolbar calendar-filters">${courseFilter(s)}<label class="compact-label">Type<select id="calendar-type">${types.map(([type, label]) =>
+    `<option value="${type}" ${(s.calendarType || "all") === type ? "selected" : ""}>${label}</option>`).join("")}</select></label></div>
+    ${board}<details id="calendar-export" class="panel calendar-export"><summary>Export selected notices (.ics)</summary>
+    <p class="module-note">Choose dated notices to download for a one-time import into your calendar.</p>
+    <div class="calendar-export-actions">${action("calendar-select", "Select all exportable", "button secondary", entries.some(entry => !entry.blocked) ? "" : "disabled")}
+    ${action("calendar-preview", `Preview .ics (${count})`, "button primary", count ? "" : "disabled")}</div>
+    <div class="calendar-export-list">${entries.map(entry => `<div class="calendar-export-row">
+      <label for="export-${esc(entry.id)}"><input type="checkbox" id="export-${esc(entry.id)}" data-calendar-id="${esc(entry.id)}" ${selected.has(entry.id) && !entry.blocked ? "checked" : ""} ${entry.blocked ? 'disabled aria-describedby="block-' + esc(entry.id) + '"' : ""}/>
+      <span><b>${esc(entry.title)}</b><small>${esc(calendarLabel(entry))}</small></span></label>
+      ${entry.blocked ? `<small id="block-${esc(entry.id)}" class="warning-text">${esc(entry.blocked)}</small>` : ""}</div>`).join("") || '<p class="module-note">No dated notices in this filter. Check All notices for dates that need review.</p>'}</div>
+    </details>`;
 }
 function activityPage(s         )         {
   const isUpdates = s.view === "updates";
@@ -2361,7 +2454,7 @@ function gradesPage(s         )         {
 }
 function simulationPanel(s         )         {
   const r = s.simulationResult;
-  return `<section class="panel simulation-panel"><div class="section-eyebrow">CONTROLLED FIXTURE · NO LIVE CONNECTION</div><h2>Source reconciliation lab</h2><p>Compare IDs, versions, body availability and attachments. A matching count alone does not prove completeness.</p><div class="module-toolbar"><select id="simulation-scenario" aria-label="Simulation scenario">${SIMULATION_SCENARIOS.map(c => `<option value="${c}" ${s.simulationScenario === c ? "selected" : ""}>${c}</option>`).join("")}</select>${action("simulate-check", "Run simulated check", "button secondary")}${r?.status === "partial" && s.simulationScenario !== "partial" ? action("simulate-recover", "Simulate recovery & recheck", "button secondary") : ""}</div>${r ? `<div class="simulation-result"><strong>SIMULATION: ${r.status === "checked" ? "Checked within fixture coverage" : r.status === "partial" ? "Partial / retry needed" : "Unable to verify"}</strong><p>Missing ${r.missing.length} · outdated ${r.outdated.length} · missing body ${r.bodyMissing.length} · missing attachments ${r.attachmentsMissing.length}</p>${r.notes.map(n => `<p>${esc(n)}</p>`).join("")}${r.retry.length ? `<ul>${r.retry.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>` : ""}<p class="module-note">School data may be unexposed, unauthorized, or deleted before retrieval. Repeating one restricted API cannot remove a shared blind spot.</p></section>`;
+  return `<section class="panel simulation-panel"><div class="section-eyebrow">CONTROLLED FIXTURE · NO LIVE CONNECTION</div><h2>Source reconciliation lab</h2><p>Compare IDs, versions, body availability and attachments. A matching count alone does not prove completeness.</p><div class="module-toolbar"><select id="simulation-scenario" aria-label="Simulation scenario">${SIMULATION_SCENARIOS.map(c => `<option value="${c}" ${s.simulationScenario === c ? "selected" : ""}>${c}</option>`).join("")}</select>${action("simulate-check", "Run simulated check", "button secondary")}${(r?.status === "partial" && s.simulationScenario !== "partial" || r?.status === "failed") ? action("simulate-recover", "Simulate recovery & recheck", "button secondary") : ""}</div>${r ? `<div class="simulation-result"><strong>SIMULATION: ${r.status === "checked" ? "Checked within fixture coverage" : r.status === "partial" ? "Partial / retry needed" : r.status === "failed" ? "Connection failed" : "Unable to verify"}</strong><p>Missing ${r.missing.length} · outdated ${r.outdated.length} · missing body ${r.bodyMissing.length} · missing attachments ${r.attachmentsMissing.length}</p>${r.notes.map(n => `<p>${esc(n)}</p>`).join("")}${r.retry.length ? `<ul>${r.retry.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>` : ""}<p class="module-note">School data may be unexposed, unauthorized, or deleted before retrieval. Repeating one restricted API cannot remove a shared blind spot.</p></section>`;
 }
 function profilePanel(s         )         {
   return `<details id="preference-course-settings" class="preference-details"><summary><span>${icon("book", 18)} Courses & time</span>${icon("chevron", 16)}</summary><div class="preference-details-body"><label class="preference-field" for="profile-courses">Your courses<input id="profile-courses" maxlength="4000" placeholder="e.g. COURSE 101 / 001, COURSE 202" value="${esc(s.data.profile.courses.map(c => `${c.code}${c.section ? ` / ${c.section}` : ""}`).join(", "))}" /></label><p>Separate courses with commas. Add notices to put their dates on your calendar.</p><div class="preference-timezone"><span>${icon("clock", 16)} Time zone</span><span>Eastern · New York</span></div>${s.data.feedback.length ? `<details id="preference-feedback" class="preference-details preference-feedback"><summary><span>Recommendation history</span>${icon("chevron", 14)}</summary><div class="feedback-list">${s.data.feedback.slice(-10).reverse().map(f => `<div><span>${f.type === "more" ? "More like this" : "Hidden"}: ${esc(s.data.items.find(i => i.id === f.itemId)?.title || "Notice")}</span>${action("undo-feedback", "Undo", "text-button", `data-id="${esc(f.id)}"`)}</div>`).join("")}</div></details>` : ""}</div></details>`;
@@ -2379,17 +2472,19 @@ function changeReview(item            , s         )         {
       <p class="module-note">${esc(notice.sourceName)}${published ? ` · Published ${esc(published)}` : ""}</p>
       ${fieldEvidencePanel(notice, s.data.rawMessages, false, item.id)}</section>`;
   };
+  const proposal = arrangement(item, "Proposed arrangement");
   const comparisons = candidates.map(current => {
     const blocked = changeBlocked(item, current, s.data.rawMessages);
     const attrs = `data-id="${esc(item.id)}" data-current="${esc(current.id)}"`;
-    return `<div class="change-candidate">${arrangement(current, candidates.length > 1 ? "Possible current arrangement" : "Current arrangement")}
+    const currentArrangement = arrangement(current, candidates.length > 1 ? "Possible current arrangement" : "Current arrangement");
+    return `<div class="change-candidate">${candidates.length === 1 ? `<div class="change-grid">${currentArrangement}${proposal}</div>` : currentArrangement}
       ${blocked ? `<p class="warning-text">${esc(blocked)}</p>` : ""}
       <div class="change-actions">${action("apply-change", "Confirm change", "button primary", `${attrs}${blocked ? " disabled" : ""}`)}
       ${action("decline-change", "Keep current", "button secondary", attrs)}</div></div>`;
   }).join("");
   return `<section class="conflict-box change-review"><h3>Review schedule change</h3>
     ${candidates.length > 1 ? "<p>Choose which arrangement this notice changes.</p>" : ""}
-    ${arrangement(item, "Proposed arrangement")}${comparisons}<div class="change-actions">
+    ${candidates.length !== 1 ? proposal : ""}${comparisons}<div class="change-actions">
     ${action("defer-change", "Review later", "button secondary", `data-id="${esc(item.id)}"`)}
     ${action("separate-change", "Keep as separate notice", "text-button", `data-id="${esc(item.id)}"`)}</div></section>`;
 }
@@ -2423,11 +2518,14 @@ function phaseModal(s         )                {
   const m = s.modal;
   if (m?.type === "raw") { const r = s.data.rawMessages.find(r => r.id === m.id); return r ? rawDialog(r, s, m) : '<h2 id="dialog-title">Original not found.</h2>'; }
   if (m?.type === "edit") return `<div class="modal-eyebrow">MANUAL CORRECTION · ORIGINAL PRESERVED</div><h2 id="dialog-title">Check the details.</h2><p class="module-note">Use the original source. Blank means unknown. Correcting fields does not change the saved original or other versions.</p>${itemFields(m.item)}${m.error ? `<p class="form-error">${esc(m.error)}</p>` : ""}<div class="dialog-actions">${action("close-modal", "Cancel", "button secondary")}${action("save-edit", "Save reviewed details", "button primary")}</div>`;
-  if (m?.type === "ics") return `<div class="modal-eyebrow">ONE-TIME CALENDAR EXPORT</div><h2 id="dialog-title">Review ${m.count} selected item(s).</h2><p class="module-note">The file contains titles, times, locations and source references. It excludes private message text and grades. Import it yourself into Google, Outlook, or Apple Calendar; later changes do not automatically sync.</p><pre id="ics-preview" class="original-text raw-full">${esc(m.text)}</pre><div class="dialog-actions">${action("close-modal", "Back", "button secondary")}${action("download-ics", `${icon("download", 15)} Download .ics`, "button primary")}</div>`;
+  if (m?.type === "ics") return `<h2 id="dialog-title">Review calendar export</h2><p class="module-note">This is a one-time file. If an arrangement changes, update your external calendar after downloading the revised event.</p>
+    <ul class="calendar-preview-list">${m.entries.map(entry => `<li><strong>${esc(entry.title)}</strong><span>${esc(calendarLabel(entry))}</span>${entry.location ? `<span>${esc(entry.location)}</span>` : ""}${entry.url ? `<a href="${esc(entry.url)}" target="_blank" rel="noopener noreferrer">Source link</a>` : ""}</li>`).join("")}</ul>
+    <details class="calendar-file-preview"><summary>View .ics file</summary><pre id="ics-preview" class="original-text raw-full">${esc(m.text)}</pre></details>
+    <div class="dialog-actions">${action("close-modal", "Back", "button secondary")}${action("download-ics", `${icon("download", 15)} Download .ics`, "button primary")}</div>`;
   return null;
 }
 
-return { phaseItems, courseFilter, remaining, dashboard, calendarPage, academicsPage, activityPage, noticesPage, gradeResult, gradesPage, simulationPanel, profilePanel, itemFields, itemExtra, phaseModal };
+return { phaseItems, courseFilter, remaining, dashboard, visibleCalendarEntries, calendarPage, activityPage, noticesPage, gradeResult, gradesPage, simulationPanel, profilePanel, itemFields, itemExtra, phaseModal };
 })();
 __campusModules["src/lib/conflicts.ts"] = (() => {
                                                                       
@@ -2547,7 +2645,12 @@ const example = (yes         , quiet = false) => yes ? `<span class="${quiet ? "
 const dateLabel = (date        , format                            ) => new Intl.DateTimeFormat("en-US", { ...format, timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
 function calendarBoard(s         )         {
   const today = dayKey(s.now); const start = addDays(today, s.calendarOffset || 0); const end = addDays(start, 20);
-  const entries = plannerEntries(s.data, start, 21, s.hideExamples);
+  const entries = plannerEntries(s.data, start, 21, s.hideExamples).filter(entry => {
+    if (s.courseFilter && entry.course !== s.courseFilter) return false;
+    const type = s.calendarType || "all";
+    const deadline = Boolean(entry.itemId && entry.id.endsWith(":deadline"));
+    return type === "all" || (type === "deadline" && deadline) || (type === "event" && !deadline) || (type === "activity" && entry.tone === "activity");
+  });
   const month = dateLabel(start, { month: "long" }) + (start.slice(0, 7) !== end.slice(0, 7) ? ` — ${dateLabel(end, { month: "long" })}` : "");
   const selected = s.calendarDay;
   const selectedEntries = entries.filter(e => e.date === selected);
@@ -2726,7 +2829,7 @@ const {  isCalendarText, MAX_CALENDAR_CHARS, safeUrl  } = __campusModules["src/l
                                                        
 const {  icon  } = __campusModules["src/client/icons.ts"];
 const {  esc: escapeHTML, action  } = __campusModules["src/client/html.ts"];
-const {  activityPage, noticesPage, gradesPage, profilePanel, itemFields, itemExtra, phaseModal, dashboard, simulationPanel  } = __campusModules["src/client/phase1.ts"];
+const {  activityPage, noticesPage, gradesPage, profilePanel, itemFields, itemExtra, phaseModal, dashboard, calendarPage, simulationPanel  } = __campusModules["src/client/phase1.ts"];
 const {  assistant, calendarBoard, coursework, activityDeck, plannerModal  } = __campusModules["src/client/planner-ui.ts"];
 const {  preferenceQuiz  } = __campusModules["src/client/preference-quiz.ts"];
 const {  isCurrentNotice  } = __campusModules["src/lib/notice-changes.ts"];
@@ -2760,7 +2863,7 @@ function sidebar(s         )         {
   const primary                           = [["today", "home", "Dashboard"], ["calendar", "calendar", "Calendar"], ["academics", "book", "Coursework"], ["activities", "people", "Activity"]];
   const secondary                           = [["notices", "file", "All notices"], ["updates", "globe", "Campus updates"], ["saved", "bookmark", "Saved"], ["sources", "layers", "Sources"], ["grades", "cap", "Grade what-if"], ["discover", "compass", "Discover"]];
   const links = (items                          ) => items.map(([v, i, label]) => action("navigate", `${icon(i, 19)}<span class="nav-text">${label}</span>`, `nav-link ${s.view === v ? "active" : ""}`, `data-view="${v}" aria-label="${label}" title="${label}" ${s.view === v ? 'aria-current="page"' : ""}`)).join("");
-  return `${s.mobileNav ? action("mobile-menu", "", "sidebar-backdrop", 'aria-label="Close navigation overlay"') : ""}<aside class="sidebar ${s.mobileNav ? "is-open" : ""}"><div class="brand-row"><a class="brand" href="/" aria-label="Campus Compass home"><span class="brand-mark">${icon("compass", 26)}</span><span class="brand-text">campus<br><strong>compass<span>.</span></strong></span></a>${action("sidebar-toggle", icon("panel", 17), "icon-button sidebar-toggle", `aria-label="${s.data.planner?.collapsed ? "Expand" : "Collapse"} sidebar" aria-expanded="${!s.data.planner?.collapsed}"`)}${action("mobile-menu", icon("x", 18), "icon-button mobile-nav-close", 'aria-label="Close navigation"')}</div>
+  return `${s.mobileNav ? action("mobile-menu", "", "sidebar-backdrop", 'aria-label="Close navigation overlay"') : ""}<aside class="sidebar ${s.mobileNav ? "is-open" : ""}"><div class="brand-row"><a class="brand" href="#today" aria-label="Campus Compass home"><span class="brand-mark">${icon("compass", 26)}</span><span class="brand-text">campus<br><strong>compass<span>.</span></strong></span></a>${action("sidebar-toggle", icon("panel", 17), "icon-button sidebar-toggle", `aria-label="${s.data.planner?.collapsed ? "Expand" : "Collapse"} sidebar" aria-expanded="${!s.data.planner?.collapsed}"`)}${action("mobile-menu", icon("x", 18), "icon-button mobile-nav-close", 'aria-label="Close navigation"')}</div>
     <nav class="primary-nav" aria-label="Main navigation">${links(primary)}</nav>
     <div class="sidebar-tools">${links([["preferences", "sliders", "Preferences"]])}<details class="workspace-menu"><summary aria-label="More options" title="More options">${icon("more", 19)}<span class="nav-text">More</span>${icon("chevron", 13)}</summary><div class="workspace-menu-panel"><nav aria-label="More navigation">${links(secondary)}</nav><label class="menu-option"><input id="hide-examples" type="checkbox" ${s.hideExamples ? "checked" : ""}/> Hide examples</label></div></details></div></aside>`;
 }
@@ -2824,6 +2927,7 @@ function importDialog(m             , s         )         {
     <form id="import-form"><div class="form-row"><label>Source type<select name="sourceKind"><option value="email" ${m.form.sourceKind === "email" ? "selected" : ""}>Email</option><option value="groupme" ${m.form.sourceKind === "groupme" ? "selected" : ""}>Group message</option><option value="announcement" ${m.form.sourceKind === "announcement" ? "selected" : ""}>Campus announcement</option></select></label><label>Source name<input name="sourceName" maxlength="100" placeholder="e.g. Engineering newsletter" value="${esc(m.form.sourceName)}" /></label></div>
     <label>Original notice<textarea id="notice-text" name="text" rows="8" minlength="10" maxlength="${MAX_CALENDAR_CHARS}" required placeholder="Paste the full notice here…\n\nFor local extraction, use:\nTitle: Sensor workshop\nDate: 2026-11-18\nTime: 6 PM\nLocation: Room 101">${esc(m.form.text)}</textarea></label>
     <div class="import-tools">${action("sample-notice", "Try an example", "text-button")}<label class="upload-link">${icon("upload", 14)} Open .txt, .md or .ics<input id="notice-file" type="file" accept=".txt,.md,.ics,text/plain,text/markdown,text/calendar" class="visually-hidden" /></label></div>
+    <label class="import-example"><input name="example" type="checkbox" ${m.example ? "checked" : ""} /> Mark as a fictional example</label>
     <label>Original link <span class="optional">optional · saved as a reference, not fetched</span><input name="sourceUrl" type="url" placeholder="https://…" value="${esc(m.form.sourceUrl || "")}" /></label>
     <details id="source-metadata" class="source-metadata" ${m.form.course || m.form.section || m.form.publishedLocal || m.form.sourceTimezone ? "open" : ""}><summary>Course, section &amp; source publication</summary><p class="module-note">Add publication time and time zone to interpret phrases such as “tomorrow.”</p><div class="form-row"><label>Course<input name="course" value="${esc(m.form.course)}" placeholder="e.g. DEMO 101" maxlength="100" /></label><label>Section<input name="section" value="${esc(m.form.section)}" placeholder="e.g. 001" maxlength="30" /></label></div><div class="form-row"><label>Source publication time<input name="publishedLocal" type="datetime-local" value="${esc(m.form.publishedLocal)}" /></label><label>Source time zone<input name="sourceTimezone" value="${esc(m.form.sourceTimezone)}" placeholder="America/New_York" maxlength="60" /></label></div><div class="form-row"><label>Source message ID<input name="sourceMessageId" value="${esc(m.sourceMessageId)}" maxlength="200" /></label><label>Source version<input name="sourceVersion" value="${esc(m.sourceVersion)}" maxlength="100" /></label></div></details>
     ${calendar ? "" : `<label class="ai-toggle"><input name="useAI" type="checkbox" ${m.form.useAI ? "checked" : ""} ${!s.aiConfigured ? "disabled" : ""} /><span><strong>Use AI extraction ${!s.aiConfigured ? '<span class="optional">· API key not configured</span>' : ""}</strong><small>${s.aiConfigured ? "Sends this text to your configured OpenAI API. Review any personal information before enabling." : "Local extraction works without an API key and keeps the notice on this device."}</small></span></label>`}
@@ -2836,8 +2940,8 @@ function detailDialog(id        , s         )         {
   const saved = s.data.saved.includes(id);
   const url = safeUrl(i.sourceUrl);
   return `<span class="category-tag ${i.category}">${icon(i.category === "learning" ? "cap" : "leaf", 14)}${i.category.toUpperCase()}</span><h2 id="dialog-title">${esc(i.title)}</h2><p class="detail-summary">${esc(i.summary)}</p>
-    <div class="detail-facts"><span>${icon("calendar", 18)}<div><small>${i.deadline ? "DEADLINE" : "WHEN"}</small><b>${esc(prettyDay(i.deadline || i.date, s.now))} ${(i.deadline ? i.deadlineTime : i.time) ? `· ${prettyTime(i.deadline ? i.deadlineTime : i.time)} ET` : ""}</b></div></span><span>${icon("pin", 18)}<div><small>WHERE</small><b>${esc(i.location || "Not provided in the source")}</b></div></span></div>
-    <div class="extraction-notice">${icon("info", 18)}<p>${i.mode === "example" ? "This is fictional example content, not a verified campus event. The source link points to the organization’s website for real information." : i.mode === "ai" ? "AI-extracted details. Check the original notice before making plans." : "Locally extracted details. Check the original notice before making plans."}</p></div>
+    ${i.pendingChange ? "" : `<div class="detail-facts"><span>${icon("calendar", 18)}<div><small>${i.deadline ? "DEADLINE" : "WHEN"}</small><b>${esc(prettyDay(i.deadline || i.date, s.now))} ${(i.deadline ? i.deadlineTime : i.time) ? `· ${prettyTime(i.deadline ? i.deadlineTime : i.time)} ET` : ""}</b></div></span><span>${icon("pin", 18)}<div><small>WHERE</small><b>${esc(i.location || "Not provided in the source")}</b></div></span></div>
+    <div class="extraction-notice">${icon("info", 18)}<p>${i.mode === "example" ? "This is fictional example content, not a verified campus event. The source link points to the organization’s website for real information." : i.mode === "ai" ? "AI-extracted details. Check the original notice before making plans." : "Locally extracted details. Check the original notice before making plans."}</p></div>`}
     ${itemExtra(i, s)}<h3 class="original-heading">Original notice <span>${esc(i.sourceName)}</span></h3><pre class="original-text">${esc(i.originalText)}</pre>
     <div class="detail-links">${url ? `<a class="button secondary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${i.mode === "example" ? "Visit organization website" : "Open original link"} ${icon("external", 15)}</a>` : '<span class="muted">No source link provided.</span>'}${action("save", `${icon("bookmark", 16)} ${saved ? "Saved" : "Save notice"}`, `button ${saved ? "secondary" : "primary"}`, `data-id="${esc(id)}" aria-pressed="${saved}"`)}</div>
     <div class="detail-dismiss">${action("dismiss", "Less like this · hide notice", "text-button", `data-id="${esc(id)}"`)}</div>`;
@@ -2859,13 +2963,13 @@ function modal(s         )         {
     const [name, status, text] = details[m.name] || details.campus;
     body = `<div class="modal-eyebrow">SOURCE DETAILS</div><h2 id="dialog-title">${name}</h2><span class="status-pill">${status}</span><p class="detail-summary">${text}</p>${action("import", `Import a selected notice ${icon("arrow", 16)}`, "button primary")}`;
   }
-  return `<dialog id="app-dialog" class="app-dialog" aria-labelledby="dialog-title">${action("close-modal", icon("x", 21), "icon-button dialog-close", `aria-label="Close dialog" ${m.type === "import" && m.busy ? "disabled" : ""}`)}${body}</dialog>`;
+  return `<dialog id="app-dialog" class="app-dialog" aria-labelledby="dialog-title">${action("close-modal", icon("x", 21), "icon-button dialog-close", `aria-label="Close dialog" ${m.type === "import" && m.busy ? "disabled" : ""}`)}${s.storageWarning ? `<p class="form-error" role="alert">${esc(s.storageWarning)}</p>` : ""}${body}</dialog>`;
 }
 function renderApp(s         )         {
   const searchable = ["notices", "updates", "discover", "saved"].includes(s.view);
-  return `<div class="app-layout quiet-layout psu-layout ${s.data.planner?.collapsed ? "sidebar-collapsed" : ""}">${sidebar(s)}<main class="main-shell"><div class="page-content view-${s.view}"><header class="page-heading"><div class="page-title">${action("mobile-menu", icon("menu", 21), "icon-button mobile-menu", `aria-label="Toggle navigation" aria-expanded="${s.mobileNav}"`)}<h1>${viewNames[s.view]}</h1></div><div class="page-actions">${s.sampleMode ? '<span class="sample-workspace-label">Student example</span>' : ""}${searchable ? `<label class="search-box">${icon("search", 17)}<input id="campus-search" type="search" placeholder="Search" aria-label="Search notices" value="${esc(s.query)}" /></label>` : ""}${s.view === "preferences" ? action("navigate", `Done ${icon("arrow", 15)}`, "button primary small", 'data-view="activities" aria-label="Done, return to Activity"') : action("import", `${icon("plus", 16)} Import`, "button secondary small", 'aria-label="Import notice"')}</div></header>
+  return `<div class="app-layout quiet-layout psu-layout ${s.data.planner?.collapsed ? "sidebar-collapsed" : ""}">${sidebar(s)}<main class="main-shell"><div class="page-content view-${s.view}"><header class="page-heading"><div class="page-title">${action("mobile-menu", icon("menu", 21), "icon-button mobile-menu", `aria-label="Toggle navigation" aria-expanded="${s.mobileNav}"`)}<h1 tabindex="-1">${viewNames[s.view]}</h1></div><div class="page-actions">${s.sampleMode ? '<span class="sample-workspace-label">Student example</span>' : ""}${searchable ? `<label class="search-box">${icon("search", 17)}<input id="campus-search" type="search" placeholder="Search" aria-label="Search notices" value="${esc(s.query)}" /></label>` : ""}${s.view === "preferences" ? action("navigate", `Done ${icon("arrow", 15)}`, "button primary small", 'data-view="activities" aria-label="Done, return to Activity"') : action("import", `${icon("plus", 16)} Import`, "button secondary small", 'aria-label="Import notice"')}</div></header>
     ${s.storageWarning || !s.storageWritable ? `<div class="storage-warning" role="alert">${esc(s.storageWarning || "Changes are temporary. Export your data to keep a copy.")} ${action("export", "Export / recovery copy", "text-button")}</div>` : ""}
-    ${s.view === "today" ? dashboard(s) : s.view === "calendar" ? calendarBoard(s) : s.view === "academics" ? coursework(s, true) : s.view === "activities" ? activityDeck(s) : s.view === "updates" ? activityPage(s) : s.view === "notices" ? noticesPage(s) : s.view === "grades" ? gradesPage(s) : s.view === "sources" ? sources(s) + simulationPanel(s) : s.view === "preferences" ? preferences(s) : feed(s)}
+    ${s.view === "today" ? dashboard(s) : s.view === "calendar" ? calendarPage(s, calendarBoard(s)) : s.view === "academics" ? coursework(s, true) : s.view === "activities" ? activityDeck(s) : s.view === "updates" ? activityPage(s) : s.view === "notices" ? noticesPage(s) : s.view === "grades" ? gradesPage(s) : s.view === "sources" ? sources(s) + simulationPanel(s) : s.view === "preferences" ? preferences(s) : feed(s)}
     </div></main>${assistant(s)}${modal(s)}${s.toast ? `<div class="toast" role="status">${icon("check", 17)}<span>${esc(s.toast)}</span>${s.undoId ? action("undo-dismiss", "Undo", "toast-undo") : ""}${action("close-toast", icon("x", 14), "icon-button", 'aria-label="Dismiss notification"')}</div>` : ""}</div>`;
 }
 function exampleNotice(now      )         {
@@ -2890,7 +2994,8 @@ const {  simulatedCheck, SIMULATION_SCENARIOS  } = __campusModules["src/lib/reco
 const {  isAcademic, parsePlannerRequest, validatePersonalEvent  } = __campusModules["src/lib/planner.ts"];
 const {  buildAdviceInput, isAdviceQuestion, localAdvice, readAdviceAnswer  } = __campusModules["src/lib/advice.ts"];
                                                     
-const {  gradeResult  } = __campusModules["src/client/phase1.ts"];
+const {  gradeResult, visibleCalendarEntries  } = __campusModules["src/client/phase1.ts"];
+const {  exportICS  } = __campusModules["src/lib/calendar.ts"];
 const {  PREFERENCE_SCENARIOS, activityFact, rememberPreference  } = __campusModules["src/lib/preferences.ts"];
 const {  activityConflicts  } = __campusModules["src/lib/conflicts.ts"];
                                                             
@@ -2952,6 +3057,7 @@ function mountCampusApp(root             , transport                  = serverTr
   let adviceRequest                         = null;
   let lastAdvice                                                    ;
   const statusRequest = new AbortController(); const timers = new Set                               (); const objectURLs = new Set        ();
+  let modalOpener                                                                        = null;
   let toastTimer                                           ; let undo                      = null;
   function later(fn            , delay        ) { const timer = setTimeout(() => { timers.delete(timer); if (!disposed) fn(); }, delay); timers.add(timer); return timer; }
   function persist()          { const ok = repository.save(s.data); s.storageWritable = ok; s.storageWarning = repository.warning; return ok; }
@@ -2970,7 +3076,7 @@ function mountCampusApp(root             , transport                  = serverTr
     const calendarScroll = root.querySelector(".calendar-scroll")?.scrollLeft || 0;
     const chatScroll = root.querySelector(".assistant-body")?.scrollTop || 0;
     const hadDialog = Boolean(root.querySelector("dialog[open]"));
-    const openPreferences = Array.from(root.querySelectorAll                    (".preference-details[open], #source-metadata[open]")).map(d => d.id);
+    const openPreferences = Array.from(root.querySelectorAll                    (".preference-details[open], #source-metadata[open], #calendar-export[open]")).map(d => d.id);
     root.innerHTML = renderApp(s);
     for (const detailId of openPreferences) { const detail = document.getElementById(detailId); if (detail instanceof HTMLDetailsElement && root.contains(detail)) detail.open = true; }
     const dialog = root.querySelector                   ("#app-dialog");
@@ -2978,6 +3084,13 @@ function mountCampusApp(root             , transport                  = serverTr
     if (id) {
       const replacement = document.getElementById(id)                                                 ;
       if (replacement && root.contains(replacement)) { replacement.focus({ preventScroll: true }); if (selection && selection[0] !== null) replacement.setSelectionRange(selection[0], selection[1]); }
+    }
+    if (hadDialog && !dialog && modalOpener) {
+      const opener = modalOpener;
+      modalOpener = null;
+      const candidates = Array.from(root.querySelectorAll             ("[data-action]"));
+      const target = candidates.find(el => el.dataset.action === opener.action && el.dataset.id === opener.id && el.dataset.date === opener.date && el.dataset.view === opener.view && el.getClientRects().length);
+      (target || root.querySelector             (".page-heading h1"))?.focus({ preventScroll: true });
     }
     const calendar = root.querySelector(".calendar-scroll"); if (calendar) calendar.scrollLeft = calendarScroll;
     const chat = root.querySelector(".assistant-body"); if (chat) chat.scrollTop = chatScroll;
@@ -2987,8 +3100,8 @@ function mountCampusApp(root             , transport                  = serverTr
     s.toast = message; undo = restore || null; s.undoId = restore ? "last" : null;
     toastTimer = later(() => { s.toast = ""; s.undoId = null; undo = null; root.querySelector(".toast")?.remove(); }, restore ? 12000 : 5000);
   }
-  function download(text        , filename        ) {
-    const url = URL.createObjectURL(new Blob([text], { type: "application/json" })); objectURLs.add(url);
+  function download(text        , filename        , type = "application/json") {
+    const url = URL.createObjectURL(new Blob([text], { type })); objectURLs.add(url);
     const a = document.createElement("a"); a.href = url; a.download = filename; a.click();
     later(() => { URL.revokeObjectURL(url); objectURLs.delete(url); }, 1000);
   }
@@ -3109,6 +3222,7 @@ function mountCampusApp(root             , transport                  = serverTr
     const target = event.target instanceof Element ? event.target.closest             ("[data-action]") : null;
     if (!target || !root.contains(target) || (target                     ).disabled) return;
     const action = target.dataset.action; const id = target.dataset.id || ""; const item = s.data.items.find(i => i.id === id);
+    const hadModal = Boolean(s.modal);
     let addition                                                             ;
     if (action === "sidebar-toggle") {
       if (more) more.open = false;
@@ -3230,6 +3344,14 @@ function mountCampusApp(root             , transport                  = serverTr
             : `${result.added} ${result.added === 1 ? "notice" : "notices"} added${result.duplicates ? ` · ${result.duplicates} duplicate skipped` : ""}.`);
         }
       }
+    } else if (action === "calendar-select") {
+      s.selectedCalendar = visibleCalendarEntries(s).filter(entry => !entry.blocked).map(entry => entry.id);
+    } else if (action === "calendar-preview") {
+      const entries = visibleCalendarEntries(s).filter(entry => !entry.blocked && s.selectedCalendar?.includes(entry.id));
+      if (entries.length) s.modal = { type: "ics", entries, text: exportICS(entries, s.now) };
+    } else if (action === "download-ics" && s.modal?.type === "ics") {
+      download(s.modal.text, `campus-compass-${dayKey(s.now)}.ics`, "text/calendar;charset=utf-8");
+      toast("Calendar file downloaded.");
     } else if (action === "export") { download(repository.recoveryText || JSON.stringify(s.data, null, 2), `campus-compass-${dayKey(s.now)}.json`); toast("Your data export is ready."); }
     else if (action === "reset") s.modal = { type: "reset" };
     else if (action === "confirm-reset") {
@@ -3292,6 +3414,7 @@ function mountCampusApp(root             , transport                  = serverTr
     else if (action === "undo-feedback") { s.data.feedback = s.data.feedback.filter(f => f.id !== id); persist(); }
     else if (action === "grade-add") { s.data.gradeBook.entries.push({ id: crypto.randomUUID(), name: "New assessment", weight: null, actual: null }); persist(); }
     else if (action === "grade-remove") { s.data.gradeBook.entries = s.data.gradeBook.entries.filter(e => e.id !== id); persist(); }
+    if (!hadModal && s.modal) modalOpener = { action, id: target.dataset.id, date: target.dataset.date, view: target.dataset.view };
     render(); if (addition) animateAddition(addition.item, addition.from);
     if (action === "field-evidence") {
       const quote = root.querySelector             ("#source-evidence-quote");
@@ -3336,7 +3459,19 @@ function mountCampusApp(root             , transport                  = serverTr
     if (t.id === "voice-language") { s.voiceLang = t.value; stopVoice(); }
     else if (t.id === "balance-slider") persist();
     else if (t.id === "hide-examples") { s.hideExamples = t.checked; s.data.planner.hideExamples = t.checked; persist(); }
-    else if (t.id === "course-filter") s.courseFilter = t.value;
+    else if (t.id === "course-filter") { s.courseFilter = t.value; s.selectedCalendar = []; }
+    else if (t.id === "calendar-type") {
+      const type = t.value;
+      if (type === "all" || type === "event" || type === "deadline" || type === "activity") s.calendarType = type;
+      s.selectedCalendar = [];
+    }
+    else if (t.dataset.calendarId) {
+      const id = t.dataset.calendarId;
+      const selected = new Set(s.selectedCalendar);
+      if (t.checked && visibleCalendarEntries(s).some(entry => entry.id === id && !entry.blocked)) selected.add(id);
+      else selected.delete(id);
+      s.selectedCalendar = [...selected];
+    }
     else if (t.id === "source-filter") s.sourceFilter = t.value;
     else if (t.id === "notice-status") s.noticeStatus = t.value;
     else if (t.id === "simulation-scenario") {
@@ -3351,6 +3486,8 @@ function mountCampusApp(root             , transport                  = serverTr
     else if (s.modal?.type === "import") { const m = s.modal;
       if (t.name === "sourceKind") { m.form.sourceKind = t.value                             ; return; }
       if (t.name === "useAI") { m.form.useAI = t.checked && s.aiConfigured; return; }
+      if (t.name === "example") { m.example = t.checked; return; }
+      if (!t.dataset.previewId && (t.id !== "notice-file" || !t.files?.length)) return;
       if (t.dataset.previewId) m.selected = t.checked ? [...new Set([...m.selected, t.dataset.previewId])] : m.selected.filter(i => i !== t.dataset.previewId);
       if (t.id === "notice-file" && t.files?.[0]) {
         const file = t.files[0];

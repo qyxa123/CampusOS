@@ -481,3 +481,27 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .dashboard-reason{font-size:12px;color:#4b5871;margin:5px 9px 0}
 .psu-layout .task-toolbar{flex-wrap:wrap;gap:10px}
 @media(max-width:540px){.attention-row{grid-template-columns:auto minmax(0,1fr)}.attention-row .attention-actions{grid-column:2;align-items:flex-start}.change-review{padding:10px}}
+
+.calendar-filters{margin:0 0 12px}
+.calendar-filters .compact-label{margin:0}
+.calendar-export{margin-top:16px;padding:15px 18px}
+.calendar-export summary,.calendar-file-preview summary{cursor:pointer;font-size:14px;font-weight:650}
+.calendar-export .module-note{margin:9px 0}
+.calendar-export-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.calendar-export-list{display:grid;gap:8px}
+.calendar-export-row{border:1px solid #dbe5f3;border-radius:7px;padding:9px 12px}
+.calendar-export-row label{display:flex;align-items:flex-start;gap:10px;font-size:13px;cursor:pointer}
+.calendar-export-row input{margin-top:3px;accent-color:#173b64}
+.calendar-export-row label small,.calendar-export-row>small{display:block;margin-top:3px;font-size:11px}
+.calendar-preview-list{padding:0;margin:12px 0;list-style:none}
+.calendar-preview-list li{display:grid;gap:6px;padding:12px 0;border-bottom:1px solid #dbe5f3}
+.calendar-preview-list a{text-decoration:underline}
+.calendar-file-preview{margin-top:14px}
+
+.psu-layout .app-dialog{margin:auto}
+.psu-layout .app-dialog .module-note{color:#536681}
+.psu-layout .app-dialog .warning-text{color:#884404}
+.psu-layout .app-dialog .import-example{display:flex;flex-direction:row;align-items:center;gap:8px}
+.change-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.change-grid .field-evidence dl{grid-template-columns:1fr}
+@media(max-width:540px){.change-grid{grid-template-columns:1fr}.change-grid .field-evidence dl{grid-template-columns:repeat(2,minmax(0,1fr))}}

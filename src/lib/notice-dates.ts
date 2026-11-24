@@ -16,7 +16,7 @@ const CHANGE_TO = /\b(?:moved|rescheduled|postponed|extended|changed)\s+(?:from[
 const SCHEDULE_CUE = /\b(?:is|are|will be|takes? place|starts?|begins?|due|cancelled|canceled|scheduled|on)\b|改期|取消|延期|将于|截止/i;
 const PROSE_LABEL = /^\s*(?:title|subject|date|time|course|section|deadline(?: time)?|end (?:date|time)|location|venue|scope|coverage|previous|before|timezone|标题|主题|日期|时间|课程|班级|截止日期|截止时间|结束日期|结束时间|地点|考试范围|范围|原安排|时区)\s*[:：]/i;
 
-interface ScheduleFact extends SourceExcerpt { value: string | null; }
+interface ScheduleFact extends SourceExcerpt { value: string | null; instant?: string; }
 export type ScheduleField = "date" | "time" | "deadline" | "deadlineTime" | "endDate" | "endTime";
 type Schedule = Partial<Record<ScheduleField, ScheduleFact>>;
 
@@ -112,6 +112,7 @@ export function noticeSchedule(raw: string, input: ImportInput, academic: boolea
     const clockSource = labeledClock || (datePart && pairedClock(raw, datePart));
     const clock = parseNoticeClock(labeledClock?.value || clockSource?.quote);
     let time = null;
+    let iso: string | undefined;
     if (date && clock) {
       const zone = clock.zone || configuredZone || (labeledDate ? CAMPUS_TIMEZONE : null);
       if (zone) {
@@ -119,11 +120,12 @@ export function noticeSchedule(raw: string, input: ImportInput, academic: boolea
           const instant = new Date(wallTimeToUTC(date, clock.time, zone));
           date = dayKey(instant);
           time = campusTime(instant);
+          iso = instant.toISOString();
         } catch { /* the supplied clock time is ambiguous or does not exist */ }
       }
     }
     facts[dateKey] = { start: dateSource.start, quote: dateSource.quote, value: date };
-    if (clockSource) facts[timeKey] = { start: clockSource.start, quote: clockSource.quote, value: time };
+    if (clockSource) facts[timeKey] = { start: clockSource.start, quote: clockSource.quote, value: time, instant: iso };
   };
   read("date", "time", "date|日期", "time|时间", prose && !prose.deadline ? prose.date : undefined);
   read("deadline", "deadlineTime", "deadline|截止日期", "deadline time|截止时间", prose?.deadline ? prose.date : undefined);
@@ -136,14 +138,16 @@ export function noticeSchedule(raw: string, input: ImportInput, academic: boolea
     const date = day ? parseNoticeDay(day.quote, base) : null;
     const clock = parseNoticeClock(endTime.value);
     let value = null;
+    let iso: string | undefined;
     if (date && clock) {
       try {
         const instant = new Date(wallTimeToUTC(date, clock.time, clock.zone || configuredZone || CAMPUS_TIMEZONE));
         value = campusTime(instant);
+        iso = instant.toISOString();
         if (dayKey(instant) !== facts.date.value) facts.endDate = { ...endTime, value: dayKey(instant) };
       } catch { /* keep unresolved time for review */ }
     }
-    facts.endTime = { ...endTime, value };
+    facts.endTime = { ...endTime, value, instant: iso };
   }
   return facts;
 }

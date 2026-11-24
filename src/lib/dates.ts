@@ -9,6 +9,13 @@ export function campusTime(now = new Date(), timezone = CAMPUS_TIMEZONE): string
   return new Intl.DateTimeFormat("en-GB", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
 }
 
+export function matchingCampusInstant(value: unknown, date: unknown, time: unknown): string | null {
+  if (typeof value !== "string" || !validDay(date) || !validTime(time)) return null;
+  const instant = new Date(value);
+  if (!Number.isFinite(instant.getTime()) || instant.toISOString() !== value) return null;
+  return dayKey(instant) === date && campusTime(instant) === time ? value : null;
+}
+
 export function wallTimeToUTC(date: string, time: string, timezone = CAMPUS_TIMEZONE): number {
   if (!validDay(date) || !validTime(time)) throw new Error("A valid date and time are required.");
   const target = Date.parse(`${date}T${time}:00Z`);

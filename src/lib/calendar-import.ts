@@ -6,7 +6,7 @@ import type { CampusItem, EvidenceField, ExtractResult, ImportInput } from "./ty
 import { MAX_CALENDAR_ITEMS, safeUrl } from "./validation.ts";
 
 interface CalendarField extends SourceExcerpt { params: string; value: string; }
-interface CalendarDate { date: string; time: string | null; }
+interface CalendarDate { date: string; time: string | null; instant?: string; }
 const unescapeText = (text: string) => text.replace(/\\([nN,;\\])/g, (_, value) => /n/i.test(value) ? "\n" : value);
 
 function eventFields(raw: string): Map<string, CalendarField> {
@@ -40,8 +40,8 @@ function readDate(field: CalendarField | undefined): CalendarDate | null {
   try {
     const instant = utc
       ? new Date(`${date}T${time}:${second}Z`)
-      : new Date(wallTimeToUTC(date, time, zone === "Eastern Standard Time" ? CAMPUS_TIMEZONE : zone));
-    return { date: dayKey(instant), time: campusTime(instant) };
+      : new Date(wallTimeToUTC(date, time, zone === "Eastern Standard Time" ? CAMPUS_TIMEZONE : zone) + Number(second) * 1000);
+    return { date: dayKey(instant), time: campusTime(instant), instant: instant.toISOString() };
   } catch {
     return null;
   }
@@ -76,12 +76,13 @@ export function extractCalendarFile(input: ImportInput, now = new Date()): Extra
     const assignment = /assignment|quiz|discussion-topic/i.test(uid);
     const type = academicType(title) || (assignment ? "homework" : course ? "course_notice" : null);
     const sourceUrl = safeUrl(value("URL")) || input.sourceUrl;
-    const hasEnd = end && endDate && (endDate > start.date || endDate === start.date && start.time && end.time && end.time > start.time);
+    const hasEnd = end && endDate && (start.instant && end.instant ? end.instant > start.instant : !start.time && !end.time && endDate >= start.date);
     const item: CampusItem = {
       id: `import-${crypto.randomUUID()}`, title: title.slice(0, 200), summary: (value("DESCRIPTION") || title).slice(0, 1000),
       category: type ? "learning" : "life", kind: assignment ? "deadline" : "event", interests: [],
       date: assignment ? null : start.date, time: assignment ? null : start.time,
       deadline: assignment ? start.date : null, deadlineTime: assignment ? start.time : null,
+      startsAt: assignment ? null : start.instant, dueAt: assignment ? start.instant : null, endsAt: !assignment && hasEnd ? end?.instant : null,
       endDate: !assignment && hasEnd ? endDate : null, endTime: !assignment && hasEnd ? end?.time || null : null,
       location: value("LOCATION").slice(0, 200) || null, course, academicType: type,
       sourceKind: input.sourceKind, sourceName: input.sourceName, sourceUrl, sourceEventId, originalText: raw,

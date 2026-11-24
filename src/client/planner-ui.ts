@@ -17,7 +17,12 @@ const example = (yes: boolean, quiet = false) => yes ? `<span class="${quiet ? "
 const dateLabel = (date: string, format: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { ...format, timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
 export function calendarBoard(s: UIState): string {
   const today = dayKey(s.now); const start = addDays(today, s.calendarOffset || 0); const end = addDays(start, 20);
-  const entries = plannerEntries(s.data, start, 21, s.hideExamples);
+  const entries = plannerEntries(s.data, start, 21, s.hideExamples).filter(entry => {
+    if (s.courseFilter && entry.course !== s.courseFilter) return false;
+    const type = s.calendarType || "all";
+    const deadline = Boolean(entry.itemId && entry.id.endsWith(":deadline"));
+    return type === "all" || (type === "deadline" && deadline) || (type === "event" && !deadline) || (type === "activity" && entry.tone === "activity");
+  });
   const month = dateLabel(start, { month: "long" }) + (start.slice(0, 7) !== end.slice(0, 7) ? ` — ${dateLabel(end, { month: "long" })}` : "");
   const selected = s.calendarDay;
   const selectedEntries = entries.filter(e => e.date === selected);
