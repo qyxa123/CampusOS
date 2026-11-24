@@ -1,6 +1,7 @@
 import type { AppData, CampusItem, PreferenceFact } from "./types.ts";
 import { addDays, validDay, validTime } from "./dates.ts";
 import { isAcademic } from "./planner.ts";
+import { isCurrentNotice } from "./notice-changes.ts";
 
 export interface ScheduleConflict extends PreferenceFact {
   id: string; title: string; date: string; time: string; endDate: string | null; endTime: string | null;
@@ -25,7 +26,7 @@ export function activityConflicts(data: AppData, candidate: CampusItem): Schedul
   if (!target) return [];
   const example = candidate.mode === "example"; const conflicts: ScheduleConflict[] = [];
   for (const item of data.items) {
-    if (item.id === candidate.id || item.completed || item.eventStatus === "cancelled" || item.academicType === "homework" || (item.mode === "example") !== example) continue;
+    if (item.id === candidate.id || !isCurrentNotice(item) || item.completed || item.eventStatus === "cancelled" || item.academicType === "homework" || (item.mode === "example") !== example) continue;
     if (!isAcademic(item) && !data.planner.activityIds.includes(item.id)) continue;
     const scheduled = windowFor(item.date, item.time, item.endTime, item.endDate);
     if (!scheduled || !overlaps(target, scheduled)) continue;

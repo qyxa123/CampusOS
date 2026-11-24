@@ -7,6 +7,8 @@ import { isCalendarText, MAX_CALENDAR_CHARS, MAX_CALENDAR_ITEMS, MAX_NOTICE_CHAR
 import { extractCalendarFile } from "../lib/calendar-import.ts";
 import { LocalRepository } from "../lib/repository.ts";
 import { finishImport, newRawMessage, originalImport, sameOriginal } from "../lib/messages.ts";
+import { isCurrentNotice, reviewScheduleChange } from "../lib/notice-changes.ts";
+import { simulatedCheck, SIMULATION_SCENARIOS } from "../lib/reconciliation.ts";
 import { isAcademic, parsePlannerRequest, validatePersonalEvent } from "../lib/planner.ts";
 import { buildAdviceInput, isAdviceQuestion, localAdvice, readAdviceAnswer } from "../lib/advice.ts";
 import type { AdviceInput } from "../lib/advice.ts";
@@ -60,9 +62,9 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
   const repository = new LocalRepository(sampleStorage);
   const voices = window as unknown as { SpeechRecognition?: VoiceConstructor; webkitSpeechRecognition?: VoiceConstructor };
   const Voice = voices.SpeechRecognition || voices.webkitSpeechRecognition;
-  const initialView: Record<string, View> = { "#calendar": "calendar", "#coursework": "academics", "#activity": "activities", "#preferences": "preferences", "#notices": "notices", "#saved": "saved", "#sources": "sources", "#grades": "grades", "#discover": "discover", "#updates": "updates" };
+  const initialView: Record<string, View> = { "#today": "today", "#dashboard": "today", "#calendar": "calendar", "#coursework": "academics", "#activity": "activities", "#preferences": "preferences", "#notices": "notices", "#saved": "saved", "#sources": "sources", "#grades": "grades", "#discover": "discover", "#updates": "updates" };
   const initialData = repository.load(sampleMode ? createStudentExample(new Date(), weekendDemo) : createDemoData());
-  const s: UIState = { data: initialData, sampleMode, view: initialView[window.location.hash] || "calendar", filter: "all", query: "", hideExamples: initialData.planner.hideExamples === true,
+  const s: UIState = { data: initialData, sampleMode, view: initialView[window.location.hash] || "today", filter: "all", query: "", hideExamples: initialData.planner.hideExamples === true,
     modal: null, aiConfigured: false, storageWritable: !repository.warning, storageWarning: repository.warning,
     toast: "", undoId: null, mobileNav: false, now: new Date(), calendarOffset: 0, calendarDay: null,
     taskFilter: "all", assistantOpen: weekendDemo, assistantText: weekendDemo ? "这周六晚上朋友约我去聚会，我要不要去？" : "",
@@ -75,6 +77,12 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
   let toastTimer: ReturnType<typeof setTimeout> | undefined; let undo: (() => void) | null = null;
   function later(fn: () => void, delay: number) { const timer = setTimeout(() => { timers.delete(timer); if (!disposed) fn(); }, delay); timers.add(timer); return timer; }
   function persist(): boolean { const ok = repository.save(s.data); s.storageWritable = ok; s.storageWarning = repository.warning; return ok; }
+  function saveChange(next: UIState["data"]): boolean {
+    s.storageWritable = repository.save(next);
+    s.storageWarning = repository.warning;
+    if (s.storageWritable) s.data = next;
+    return s.storageWritable;
+  }
   function render() {
     if (disposed) return;
     const focused = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
@@ -319,7 +327,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     else if (action === "save" && item) { const saved = s.data.saved.includes(id); s.data.saved = saved ? s.data.saved.filter(i => i !== id) : [...s.data.saved, id]; persist(); toast(saved ? "Removed from your saved collection." : "A good thing, saved for later."); }
     else if (action === "dismiss" && item) { s.data.dismissed = [...new Set([...s.data.dismissed, id])]; s.modal = null; persist(); toast("Notice hidden from discovery.", () => { s.data.dismissed = s.data.dismissed.filter(i => i !== id); persist(); }); }
     else if (action === "undo-dismiss" && undo) { const restore = undo; undo = null; restore(); toast("Restored. A little room to reconsider."); }
-    else if (action === "complete" && item) { const old = item.completed; item.completed = !old; s.modal = null; persist(); toast(old ? "Task reopened." : "One less thing on your mind.", () => { const current = s.data.items.find(i => i.id === id); if (current) current.completed = old; persist(); }); }
+    else if (action === "complete" && item && isCurrentNotice(item)) { const old = item.completed; item.completed = !old; s.modal = null; persist(); toast(old ? "Task reopened." : "One less thing on your mind.", () => { const current = s.data.items.find(i => i.id === id); if (current) current.completed = old; persist(); }); }
     else if (action === "close-toast") { s.toast = ""; s.undoId = null; undo = null; }
     else if (action === "sample-notice" && s.modal?.type === "import") { s.modal.form.text = exampleNotice(s.now); s.modal.form.sourceName = "Workshop example"; s.modal.form.sourceKind = "announcement"; s.modal.example = true; s.modal.error = ""; }
     else if (action === "import-back" && s.modal?.type === "import") s.modal.stage = "input";
@@ -329,16 +337,20 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
       else if (s.data.items.length + checked.length > 2000) m.error = "This workspace supports up to 2,000 notices. Export your data to keep a copy.";
       else if (m.rawId && checked.length) {
         const result = finishImport(s.data, m.rawId, checked as CampusItem[]);
-        s.data = result.data;
-        if (isCalendarText(m.form.text)) {
-          const ids = new Set(s.data.rawMessages.find(raw => raw.id === m.rawId)?.itemIds || []);
-          const calendarItems = s.data.items.filter(item => ids.has(item.id) && item.date && !isAcademic(item) && item.eventStatus !== "cancelled" && item.reviewState !== "conflict");
-          s.data.planner.activityIds = [...new Set([...s.data.planner.activityIds, ...calendarItems.map(item => item.id)])];
-          s.view = calendarItems.length ? "calendar" : "academics";
-          window.history.replaceState(null, "", calendarItems.length ? "#calendar" : "#coursework");
-        } else s.view = "discover";
-        persist(); s.modal = null; s.query = ""; s.filter = "all";
-        toast(`${result.added} ${result.added === 1 ? "notice" : "notices"} added${result.duplicates ? ` · ${result.duplicates} duplicate skipped` : ""}.`);
+        const next = result.data;
+        const calendarImport = isCalendarText(m.form.text);
+        const ids = new Set(next.rawMessages.find(raw => raw.id === m.rawId)?.itemIds || []);
+        const calendarItems = calendarImport ? next.items.filter(item => ids.has(item.id) && isCurrentNotice(item) && item.date && !isAcademic(item) && item.eventStatus !== "cancelled" && item.reviewState !== "conflict") : [];
+        next.planner = { ...next.planner, activityIds: [...new Set([...next.planner.activityIds, ...calendarItems.map(item => item.id)])] };
+        if (!saveChange(next)) {
+          m.error = "The extracted details could not be saved. Your original is still in All notices.";
+        } else {
+          s.view = result.pending ? "today" : calendarImport ? (calendarItems.length ? "calendar" : "academics") : "discover";
+          window.history.replaceState(null, "", s.view === "academics" ? "#coursework" : `#${s.view}`);
+          s.modal = null; s.query = ""; s.filter = "all";
+          toast(result.pending ? `${result.pending} schedule change${result.pending === 1 ? "" : "s"} to review.`
+            : `${result.added} ${result.added === 1 ? "notice" : "notices"} added${result.duplicates ? ` · ${result.duplicates} duplicate skipped` : ""}.`);
+        }
       }
     } else if (action === "export") { download(repository.recoveryText || JSON.stringify(s.data, null, 2), `campus-compass-${dayKey(s.now)}.json`); toast("Your data export is ready."); }
     else if (action === "reset") s.modal = { type: "reset" };
@@ -358,11 +370,44 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     else if (action === "field-evidence" && item) {
       const evidence = item.fieldEvidence?.[Number(target.dataset.evidence)];
       const raw = evidence && s.data.rawMessages.find(message => message.id === evidence.rawId);
-      if (raw && evidenceMatches(evidence, raw.originalText)) s.modal = { type: "raw", id: raw.id, evidence, returnId: item.id };
+      if (raw && evidenceMatches(evidence, raw.originalText)) s.modal = { type: "raw", id: raw.id, evidence, returnId: target.dataset.return || item.id };
     }
     else if (action === "edit" && item) s.modal = { type: "edit", item: { ...item }, error: "" };
-    else if (action === "verify-item" && item) { item.reviewState = "verified"; persist(); toast("Details marked reviewed."); }
-    else if (action === "save-edit" && s.modal?.type === "edit") { const valid = validateItem(s.modal.item); if (!valid) s.modal.error = "Please check the title, dates and times."; else { valid.reviewState = "verified"; valid.revision = (valid.revision || 0) + 1; s.data.items = s.data.items.map(i => i.id === valid.id ? valid : i); persist(); s.modal = { type: "detail", id: valid.id }; } }
+    else if ((action === "apply-change" || action === "decline-change") && item?.pendingChange) {
+      const currentId = target.dataset.current || "";
+      const next = reviewScheduleChange(s.data, item.id, currentId, action === "apply-change");
+      if (next && saveChange(next)) {
+        s.modal = { type: "detail", id: currentId };
+        toast(action === "apply-change" ? "Schedule change confirmed." : "Current arrangement retained.");
+      }
+    }
+    else if ((action === "separate-change" || action === "defer-change") && item?.pendingChange) {
+      const later = action === "defer-change";
+      const updated: CampusItem = later ? { ...item, changeDeferredUntil: new Date(s.now.getTime() + 3600000).toISOString() }
+        : { ...item, pendingChange: false, relatedItemIds: [], reviewState: "verified" };
+      if (saveChange({ ...s.data, items: s.data.items.map(i => i.id === id ? updated : i) })) {
+        if (later) s.modal = null;
+        toast(later ? "Review deferred for one hour." : "Saved as a separate notice.");
+      }
+    }
+    else if (action === "verify-item" && item && isCurrentNotice(item)) {
+      if (saveChange({ ...s.data, items: s.data.items.map(i => i.id === id ? { ...i, reviewState: "verified" } : i) })) toast("Details marked reviewed.");
+    }
+    else if (action === "save-edit" && s.modal?.type === "edit") {
+      const m = s.modal;
+      const valid = validateItem(m.item);
+      if (!valid) m.error = "Please check the title, dates and times.";
+      else {
+        valid.reviewState = valid.pendingChange ? "conflict" : "verified";
+        valid.revision = (valid.revision || 0) + 1;
+        if (saveChange({ ...s.data, items: s.data.items.map(i => i.id === valid.id ? valid : i) })) s.modal = { type: "detail", id: valid.id };
+        else m.error = "The corrected details could not be saved.";
+      }
+    }
+    else if (action === "simulate-check" || action === "simulate-recover") {
+      if (action === "simulate-recover") s.simulationScenario = "complete";
+      s.simulationResult = simulatedCheck(s.simulationScenario || "complete");
+    }
     else if (action === "retry-raw" || action === "new-version") { const raw = s.data.rawMessages.find(r => r.id === id); if (raw) { openImport(); const m = s.modal as ImportModal; m.form = originalImport(raw); m.example = raw.example; m.rawId = action === "retry-raw" ? raw.id : null; m.previousVersionId = action === "new-version" ? raw.id : raw.previousVersionId; m.sourceMessageId = raw.sourceMessageId || ""; m.sourceVersion = action === "retry-raw" ? raw.sourceVersion || "" : ""; if (action === "new-version") m.form.publishedLocal = null; } }
     else if (action === "ack-raw" || action === "defer-raw") { const raw = s.data.rawMessages.find(r => r.id === id); if (raw) { if (action === "ack-raw") raw.attention = raw.attention === "open" ? "acknowledged" : "open"; else raw.snoozedUntil = new Date(Date.now() + 3600000).toISOString(); persist(); } }
     else if (action === "more" && item) { s.data.feedback.push({ id: crypto.randomUUID(), itemId: id, type: "more", at: new Date().toISOString() }); persist(); toast("A little more of what you like."); }
@@ -415,6 +460,11 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     else if (t.id === "hide-examples") { s.hideExamples = t.checked; s.data.planner.hideExamples = t.checked; persist(); }
     else if (t.id === "course-filter") s.courseFilter = t.value;
     else if (t.id === "source-filter") s.sourceFilter = t.value;
+    else if (t.id === "notice-status") s.noticeStatus = t.value;
+    else if (t.id === "simulation-scenario") {
+      s.simulationScenario = SIMULATION_SCENARIOS.find(scenario => scenario === t.value);
+      s.simulationResult = null;
+    }
     else if (t.id === "profile-courses") { s.data.profile.courses = t.value.split(",").map(v => { const [code, section] = v.split("/").map(s => s.trim()); return { code: code.slice(0, 100), section: section?.slice(0, 30) || null }; }).filter(c => c.code).slice(0, 30); persist(); }
     else if (t.id === "grade-target-id") { s.data.gradeBook.targetId = t.value; persist(); }
     else if (t.id === "grade-example") { s.data.gradeBook.example = t.checked; persist(); }
@@ -459,9 +509,19 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     event.preventDefault(); if (s.modal?.type !== "import" || s.modal.busy) return;
     const m = s.modal; try { m.form = validateImport(m.form); } catch (error) { m.error = (error as Error).message; render(); return; }
     const calendar = isCalendarText(m.form.text);
+    const identity = { example: m.example, sourceMessageId: m.sourceMessageId, sourceVersion: m.sourceVersion };
     const previous = s.data.rawMessages.find(r => r.id === m.rawId);
-    if (previous && (!sameOriginal(previous, m.form) || previous.sourceVersion !== (m.sourceVersion.trim() || null) || previous.sourceMessageId !== (m.sourceMessageId.trim() || null))) { m.previousVersionId = previous.id; m.rawId = null; }
-    if (!m.rawId) { const raw = newRawMessage(m.form, s.data.rawMessages, { example: m.example, sourceMessageId: m.sourceMessageId, sourceVersion: m.sourceVersion, previousVersionId: m.previousVersionId || undefined }); if (s.data.rawMessages.length >= 4000) { m.error = "This workspace supports up to 4,000 saved originals. Export a copy before resetting."; render(); return; } s.data.rawMessages.push(raw); m.rawId = raw.id; }
+    if (previous && !sameOriginal(previous, m.form, identity)) { m.previousVersionId = previous.id; m.rawId = null; }
+    if (!m.rawId) {
+      const existing = s.data.rawMessages.find(raw => sameOriginal(raw, m.form, identity));
+      if (existing) m.rawId = existing.id;
+      else {
+        if (s.data.rawMessages.length >= 4000) { m.error = "This workspace supports up to 4,000 saved originals. Export a copy before resetting."; render(); return; }
+        const raw = newRawMessage(m.form, s.data.rawMessages, { ...identity, previousVersionId: m.previousVersionId || undefined });
+        s.data.rawMessages.push(raw);
+        m.rawId = raw.id;
+      }
+    }
     const raw = s.data.rawMessages.find(r => r.id === m.rawId)!;
     if (!persist()) { m.error = "The original could not be saved. Export your data or allow browser storage before extracting."; render(); return; }
     raw.status = "processing"; raw.error = null; persist(); m.busy = true; m.error = ""; render();
@@ -488,7 +548,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     else if (event.key === "/" && !s.modal && !["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) { const search = root.querySelector<HTMLInputElement>("#campus-search"); if (search) { event.preventDefault(); search.focus(); } }
   }
   function onHashChange() {
-    const view = initialView[window.location.hash] || "calendar";
+    const view = initialView[window.location.hash] || "today";
     if (view === s.view) return;
     s.view = view; s.query = ""; s.filter = "all"; s.calendarDay = null; s.mobileNav = false; render();
   }

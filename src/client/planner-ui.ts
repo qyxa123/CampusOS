@@ -7,6 +7,8 @@ import { isExpired, rankItems } from "../lib/ranking.ts";
 import { safeUrl } from "../lib/validation.ts";
 import { action, esc } from "./html.ts";
 import { icon } from "./icons.ts";
+import { isCurrentNotice } from "../lib/notice-changes.ts";
+import { courseFilter } from "./phase1.ts";
 import { activityConflicts } from "../lib/conflicts.ts";
 import { activityFact, preferenceAffinity } from "../lib/preferences.ts";
 
@@ -30,28 +32,28 @@ export function calendarBoard(s: UIState): string {
 
 export function academicItems(s: UIState): CampusItem[] {
   const today = dayKey(s.now);
-  return s.data.items.filter(i => isAcademic(i) && !i.completed && i.eventStatus !== "cancelled" && (!s.hideExamples || i.mode !== "example") && (!s.courseFilter || i.course === s.courseFilter))
-    .filter(i => !i.date && !i.deadline || (i.deadline || i.date || "") >= today || isOverdue(i, s.now))
+  return s.data.items.filter(i => isCurrentNotice(i) && isAcademic(i) && !i.completed && (!s.hideExamples || i.mode !== "example") && (!s.courseFilter || i.course === s.courseFilter))
+    .filter(i => !i.date && !i.deadline || (i.deadline || i.date || "") >= today || i.eventStatus === "cancelled" || isOverdue(i, s.now))
     .sort((a, b) => (a.deadline || a.date || "9999").localeCompare(b.deadline || b.date || "9999"));
 }
 export function coursework(s: UIState, full = false): string {
   const all = academicItems(s); const filter = full ? s.taskFilter || "all" : "all";
-  const exams = all.filter(i => i.academicType === "exam" || i.academicType === "quiz");
+  const exams = all.filter(i => i.eventStatus !== "cancelled" && (i.academicType === "exam" || i.academicType === "quiz"));
   const nextExam = exams.find(i => i.academicType === "exam" && (i.date || i.deadline || "") >= dayKey(s.now)) || exams.find(i => (i.date || i.deadline || "") >= dayKey(s.now));
   const items = all.filter(i => filter === "all" || (filter === "exam" ? ["exam", "quiz"].includes(i.academicType || "") : i.academicType === "homework"));
   return `<section class="coursework-section" aria-labelledby="coursework-title"><div class="section-heading"><h2 id="coursework-title">Coursework</h2>${!full ? action("navigate", `View all ${icon("chevron", 14)}`, "text-button section-link", 'data-view="academics"') : ""}</div>
     <div class="panel coursework-panel">${nextExam ? `<div class="exam-reminder">${icon("bell", 17)}<div>${action("detail", esc(nextExam.title), "exam-title", `data-id="${esc(nextExam.id)}" aria-label="View upcoming exam"`)}${example(nextExam.mode === "example", true)}</div><span class="exam-countdown">${daysAway((nextExam.date || nextExam.deadline)!, s.now) === 0 ? "Today" : `In ${daysAway((nextExam.date || nextExam.deadline)!, s.now)} days`}</span></div>` : ""}
-    ${full ? `<div class="task-toolbar"><div class="task-tabs" role="group" aria-label="Filter coursework">${([["all", "All tasks"], ["homework", "Assignments"], ["exam", "Exams & quizzes"]] as const).map(([key, label]) => action("task-filter", label, `task-tab ${filter === key ? "active" : ""}`, `data-filter="${key}" aria-pressed="${filter === key}"`)).join("")}</div></div>` : ""}
+    ${full ? `<div class="task-toolbar">${courseFilter(s)}<div class="task-tabs" role="group" aria-label="Filter coursework">${([["all", "All tasks"], ["homework", "Assignments"], ["exam", "Exams & quizzes"]] as const).map(([key, label]) => action("task-filter", label, `task-tab ${filter === key ? "active" : ""}`, `data-filter="${key}" aria-pressed="${filter === key}"`)).join("")}</div>${action("navigate", "Grade what-if", "button secondary", 'data-view="grades"')}</div>` : ""}
     <div class="task-list">${items.slice(0, full ? 100 : 4).map(i => {
       const overdue = isOverdue(i, s.now);
       const date = i.deadline || i.date; const time = i.deadline ? i.deadlineTime : i.time;
-      return `<article class="task-row ${overdue ? "overdue" : ""}" title="${i.mode === "example" ? "Example coursework" : "Coursework"}">${action("complete", icon("check", 13), "task-check", `data-id="${esc(i.id)}" aria-label="Mark ${esc(i.title)} complete"`)}<div class="task-description">${i.course ? `<span class="task-course">${esc(i.course)}</span>` : ""}${action("detail", esc(i.title), "task-title", `data-id="${esc(i.id)}"`)}${example(i.mode === "example", true)}</div><div class="task-date ${overdue ? "overdue" : ""}"><strong>${overdue ? "Overdue" : date ? esc(prettyDay(date, s.now)) : "Date not set"}</strong>${time ? `<span>${esc(prettyTime(time))}</span>` : ""}</div></article>`;
+      return `<article class="task-row ${overdue ? "overdue" : ""}" title="${i.mode === "example" ? "Example coursework" : "Coursework"}">${action("complete", icon("check", 13), "task-check", `data-id="${esc(i.id)}" aria-label="Mark ${esc(i.title)} complete"`)}<div class="task-description">${i.course ? `<span class="task-course">${esc(i.course)}${i.section ? ` · Section ${esc(i.section)}` : ""}</span>` : ""}${action("detail", esc(i.title), "task-title", `data-id="${esc(i.id)}"`)}${example(i.mode === "example", true)}</div><div class="task-date ${overdue ? "overdue" : ""}"><strong>${i.eventStatus === "cancelled" ? "Cancelled" : overdue ? "Overdue" : date ? esc(prettyDay(date, s.now)) : "Date needs review"}</strong>${time ? `<span>${esc(prettyTime(time))}</span>` : ""}</div></article>`;
     }).join("") || '<div class="module-empty">No pending coursework.</div>'}</div></div></section>`;
 }
 
 // Keep reviewed activities in the overview, so adding one never shifts the grid.
 export function activityInventory(s: UIState): CampusItem[] {
-  return rankItems(s.data.items.filter(i => !isAcademic(i) && i.date && !i.completed && i.eventStatus !== "cancelled" && !isExpired(i, s.now) && !s.data.dismissed.includes(i.id) && (!s.hideExamples || i.mode !== "example")), s.data.preferences, s.now).map(r => r.item);
+  return rankItems(s.data.items.filter(i => isCurrentNotice(i) && !isAcademic(i) && i.date && !i.completed && i.eventStatus !== "cancelled" && !isExpired(i, s.now) && !s.data.dismissed.includes(i.id) && (!s.hideExamples || i.mode !== "example")), s.data.preferences, s.now).map(r => r.item);
 }
 export function activityQueue(s: UIState): CampusItem[] {
   return activityInventory(s).filter(i => !s.data.planner.activityIds.includes(i.id) && !s.data.planner.skippedIds.includes(i.id));
@@ -86,10 +88,6 @@ export function activityDeck(s: UIState): string {
   const items = activityInventory(s); const focused = focusedActivity(s); const grid = s.data.planner.activityMode === "grid";
   const index = focused ? items.findIndex(i => i.id === focused.id) : -1;
   return `<section class="activities-section activity-${grid ? "grid" : "focus"}" aria-label="Activities"><div class="activity-toolbar"><div class="activity-pagination">${!grid && focused ? `${action("activity-step", icon("chevron", 18), "icon-button previous", `data-step="-1" aria-label="Previous activity" ${index === 0 ? "disabled" : ""}`)}<span class="activity-page-count" aria-live="polite">${index + 1}<span> / ${items.length}</span></span>${action("activity-step", icon("chevron", 18), "icon-button", `data-step="1" aria-label="Next activity" ${index === items.length - 1 ? "disabled" : ""}`)}` : `<span class="activity-grid-count">${items.length} activities</span>`}</div><div class="activity-view-controls">${action("navigate", icon("sliders", 19), "icon-button activity-preferences", 'data-view="preferences" aria-label="Activity preferences" title="Preferences"')}<div class="activity-mode-switch" role="group" aria-label="Activity view">${action("activity-mode", `${icon("focus", 17)}<span>Focus</span>`, `mode-button ${!grid ? "active" : ""}`, `data-mode="focus" aria-pressed="${!grid}" aria-label="Show one activity per page"`)}${action("activity-mode", `${icon("grid", 17)}<span>Grid</span>`, `mode-button ${grid ? "active" : ""}`, `data-mode="grid" aria-pressed="${grid}" aria-label="Minimize to six-card overview"`)}</div></div></div>${items.length ? grid ? `<div class="activity-grid-list">${items.map(i => activityCard(s, i, true)).join("")}</div>` : `<div class="activity-focus-stage">${activityCard(s, focused!, false)}</div>` : `<div class="panel activity-empty"><p>No upcoming activities.</p>${action("import", "Import an activity", "button primary")}</div>`}</section>`;
-}
-
-export function plannerDashboard(s: UIState): string {
-  return `${calendarBoard(s)}${coursework(s)}${activityDeck(s)}`;
 }
 
 const repeatLabel = (e: PersonalEvent) => e.repeat === "weekly" ? `Every ${e.weekdays.map(d => dayNames[d]).join(" & ")}` : e.date;

@@ -19,7 +19,7 @@ export interface UIState {
   sampleMode?: boolean;
   modal: Modal; aiConfigured: boolean; storageWritable: boolean;
   toast: string; undoId: string | null; mobileNav: boolean; now: Date;
-  storageWarning?: string; courseFilter?: string; sourceFilter?: string; calendarType?: "all" | "event" | "deadline";
+  storageWarning?: string; courseFilter?: string; sourceFilter?: string; noticeStatus?: string; calendarType?: "all" | "event" | "deadline";
   selectedCalendar?: string[]; simulationScenario?: SimulationScenario; simulationResult?: ReconcileResult | null;
   calendarOffset?: number; calendarDay?: string | null; taskFilter?: "all" | "homework" | "exam";
   activityId?: string;

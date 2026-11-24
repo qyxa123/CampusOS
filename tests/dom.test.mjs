@@ -11,11 +11,18 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 
 // DOM simulation only. No browser, network navigation, socket, or external assets.
 // Dialog rendering is not implemented by jsdom, so its open/close API is shimmed.
-async function open(seed, pageUrl = "http://localhost:3099/") {
+async function open(seed, pageUrl = "http://localhost:3099/#calendar", fixedNow) {
   const errors = [];
   const console = new VirtualConsole(); console.on("jsdomError", error => errors.push(error.message));
   const dom = new JSDOM(html, { url: pageUrl, runScripts: "dangerously", virtualConsole: console,
     beforeParse(window) {
+      if (fixedNow) {
+        const DateClass = window.Date;
+        window.Date = class extends DateClass {
+          constructor(...args) { super(...(args.length ? args : [fixedNow])); }
+          static now() { return DateClass.parse(fixedNow); }
+        };
+      }
       window.scrollTo = () => {};
       Object.defineProperty(window.crypto, "randomUUID", { value: randomUUID });
       window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
@@ -32,9 +39,10 @@ async function open(seed, pageUrl = "http://localhost:3099/") {
     close() { dom.window.close(); }
   };
 }
-async function importNotice(ui, text, sourceName = "QA notice") {
+async function importNotice(ui, text, sourceName = "QA notice", metadata = {}) {
   ui.click('.page-heading [data-action="import"]');
   ui.input('[name="sourceName"]', sourceName); ui.input("#notice-text", text);
+  for (const [name, value] of Object.entries(metadata)) ui.input(`[name="${name}"]`, value);
   ui.doc.querySelector("#import-form").dispatchEvent(new ui.dom.window.Event("submit", { bubbles: true, cancelable: true }));
   await flush(); assert.ok(ui.doc.querySelector('[data-action="confirm-import"]'), "Extraction reaches review");
   ui.click('[data-action="confirm-import"]'); await flush();
@@ -42,10 +50,11 @@ async function importNotice(ui, text, sourceName = "QA notice") {
 const notice = "Title: QA Sensor Meetup\nDate: 2099-12-01\nTime: 6 PM\nLocation: Lab Alpha\nBring a sensor and a microcontroller.";
 
 test("the packaged offline app boots, with honest provenance and no runtime errors", async () => {
-  const ui = await open();
+  const ui = await open(undefined, "http://localhost:3099/");
   try {
-    assert.equal(ui.doc.querySelector("h1").textContent, "Calendar");
-    assert.equal(ui.doc.querySelectorAll(".primary-nav [data-view]").length, 3);
+    assert.equal(ui.doc.querySelector("h1").textContent, "Dashboard");
+    assert.equal(ui.doc.querySelectorAll(".primary-nav [data-view]").length, 4);
+    ui.click('[data-view="calendar"]');
     assert.equal(ui.doc.querySelectorAll(".calendar-cell").length, 21);
     assert.equal(ui.doc.querySelectorAll(".activity-card, .task-row").length, 0);
     ui.click('[data-view="activities"]');
@@ -531,5 +540,48 @@ test("import and retry display the source publication separately from capture", 
     assert.match(ui.doc.querySelector("#app-dialog").textContent, /Source publication 2026-11-16 08:00 · America\/New_York/);
     ui.click('[data-action="retry-raw"]');
     assert.equal(ui.doc.querySelector('[name="publishedLocal"]').value, "2026-11-16T08:00");
+  } finally { ui.close(); }
+});
+
+test("a Quiz schedule change is confirmed once across Dashboard, Coursework and Calendar", async () => {
+  const ui = await open(undefined, "http://localhost:3099/", "2026-12-09T15:00:00Z");
+  try {
+    const metadata = { course: "DEMO 101", section: "001", sourceTimezone: "America/New_York" };
+    const original = "Quiz 3 for Section 001 is Monday, December 14, at 6:00 p.m. in Room 210.";
+    const update = "Quiz 3 for Section 001 moved to Friday, December 11, at 7:00 p.m. The room is TBD.";
+    await importNotice(ui, original, "Course announcement", { ...metadata, publishedLocal: "2026-12-04T10:00" });
+    const currentId = ui.data().items.find(i => i.title === "Quiz 3").id;
+    await importNotice(ui, update, "Instructor follow-up", { ...metadata, publishedLocal: "2026-12-07T09:00" });
+    assert.equal(ui.doc.querySelector("h1").textContent, "Dashboard");
+    assert.match(ui.doc.querySelector(".attention-panel").textContent, /Current Dec 14 · 6 PM ET → Proposed Dec 11 · 7 PM ET/);
+    const pending = ui.data().items.find(i => i.pendingChange);
+    ui.click(`[data-action="detail"][data-id="${pending.id}"]`);
+    assert.match(ui.doc.querySelector(".change-review").textContent, /Room 210/);
+    assert.match(ui.doc.querySelector(".change-review").textContent, /UnknownNeeds review/);
+    const evidence = [...ui.doc.querySelectorAll(".change-review .change-candidate [data-action=field-evidence]")]
+      .find(el => el.textContent.includes("location"));
+    evidence.click();
+    assert.equal(ui.doc.querySelector("#source-evidence-quote").textContent, "in Room 210");
+    ui.click('#app-dialog [data-action="detail"]');
+    assert.ok(ui.doc.querySelector(".change-review"));
+    const setItem = ui.dom.window.Storage.prototype.setItem;
+    ui.dom.window.Storage.prototype.setItem = () => { throw new Error("simulated quota"); };
+    ui.click('[data-action="apply-change"]');
+    assert.ok(ui.doc.querySelector(".change-review"));
+    assert.equal(ui.data().items.find(item => item.id === currentId).date, "2026-12-14");
+    ui.dom.window.Storage.prototype.setItem = setItem;
+    ui.click('[data-action="apply-change"]');
+    assert.equal(ui.data().items.find(item => item.id === currentId).date, "2026-12-11");
+    assert.equal(ui.data().items.find(item => item.id === pending.id).historicalOf, currentId);
+    assert.match(ui.doc.querySelector("#app-dialog").textContent, /Schedule history/);
+    ui.click('[data-action="close-modal"]');
+    ui.click('.primary-nav [data-view="academics"]');
+    assert.match(ui.doc.querySelector(".task-list").textContent, /DEMO 101 · Section 001Quiz 3Dec 117 PM/);
+    ui.click('.primary-nav [data-view="calendar"]');
+    assert.match(ui.doc.querySelector('[data-date="2026-12-11"]').textContent, /7pQuiz 3/);
+    assert.doesNotMatch(ui.doc.querySelector('[data-date="2026-12-14"]').textContent, /Quiz 3/);
+    const reopened = await open(JSON.stringify({ ...ui.data() }), "http://localhost:3100/#calendar", "2026-12-09T15:00:00Z");
+    try { assert.match(reopened.doc.querySelector('[data-date="2026-12-11"]').textContent, /Quiz 3/); }
+    finally { reopened.close(); }
   } finally { ui.close(); }
 });

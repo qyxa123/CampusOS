@@ -13,7 +13,11 @@ export function academicType(text: string): AcademicType | null {
   return null;
 }
 export function isOverdue(item: CampusItem, now = new Date()): boolean {
-  return !item.completed && Boolean(item.deadline && `${item.deadline}T${item.deadlineTime || "23:59"}` < `${dayKey(now)}T${campusTime(now)}`);
+  if (item.completed || item.eventStatus === "cancelled" || item.historicalOf || item.pendingChange) return false;
+  const date = item.deadline || (["quiz", "exam", "homework"].includes(item.academicType || "") ? item.date : null);
+  const time = item.deadline ? item.deadlineTime : item.time;
+  const today = dayKey(now);
+  return Boolean(date && (date < today || date === today && time && time < campusTime(now)));
 }
 export function evaluateImportance(raw: RawMessage | null, item?: CampusItem, now = new Date()): Importance {
   const text = [raw?.originalText || item?.originalText || "", ...(raw?.attachments.filter(a => a.status === "parsed").map(a => a.text || "") || [])].join("\n");
@@ -39,6 +43,8 @@ export function rawForItem(item: CampusItem, messages: RawMessage[]): RawMessage
   return messages.find(r => item.rawMessageIds?.includes(r.id)) || null;
 }
 export function importantItems(items: CampusItem[], messages: RawMessage[], now = new Date()) {
-  return items.filter(i => !i.completed).map(item => ({ item, importance: evaluateImportance(rawForItem(item, messages), item, now) }))
-    .filter(r => r.importance.important).sort((a, b) => Number(b.importance.overdue) - Number(a.importance.overdue) || (a.item.deadline || "9999").localeCompare(b.item.deadline || "9999"));
+  const priority = (item: CampusItem, flags: Importance) => item.pendingChange ? 0 : flags.overdue ? 1 : item.eventStatus === "rescheduled" || item.eventStatus === "cancelled" ? 2 : 3;
+  return items.filter(i => !i.historicalOf && (!i.completed || i.pendingChange) && (!i.changeDeferredUntil || Date.parse(i.changeDeferredUntil) <= now.getTime()))
+    .map(item => ({ item, importance: evaluateImportance(rawForItem(item, messages), item, now) })).filter(row => row.importance.important)
+    .sort((a, b) => priority(a.item, a.importance) - priority(b.item, b.importance) || (a.item.deadline || a.item.date || "9999").localeCompare(b.item.deadline || b.item.date || "9999"));
 }

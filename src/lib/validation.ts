@@ -6,6 +6,7 @@ import { normalizePlanner } from "./planner.ts";
 import { normalizeChoices } from "./preferences.ts";
 import { mergeFieldEvidence, readFieldEvidence } from "./evidence.ts";
 import { sourceLocalTime, sourceTimezone } from "./source-time.ts";
+import { normalizeIdentity } from "./notice-changes.ts";
 
 export function safeUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -76,7 +77,10 @@ export function validateItem(value: unknown): CampusItem | null {
     endDate: v.endDate || null, endTime: v.endTime || null, aiImportant: v.aiImportant === true,
     reviewState: ["unreviewed", "verified", "conflict"].includes(String(v.reviewState)) ? v.reviewState : "unreviewed",
     eventStatus: ["scheduled", "rescheduled", "cancelled"].includes(String(v.eventStatus)) ? v.eventStatus : "scheduled",
-    completed: v.completed === true, relatedItemIds: Array.isArray(v.relatedItemIds) ? v.relatedItemIds.filter(i => typeof i === "string") : [],
+    completed: v.completed === true, relatedItemIds: Array.isArray(v.relatedItemIds) ? v.relatedItemIds.filter(i => typeof i === "string" && i !== v.id).slice(0, 200) : [],
+    pendingChange: v.pendingChange === true, historicalOf: shortText("historicalOf", 240),
+    ...(v.historyReason === "declined" || v.historyReason === "superseded" ? { historyReason: v.historyReason } : {}),
+    changeDeferredUntil: typeof v.changeDeferredUntil === "string" && Number.isFinite(Date.parse(v.changeDeferredUntil)) ? v.changeDeferredUntil : null,
     revision: typeof v.revision === "number" && Number.isInteger(v.revision) && v.revision >= 0 ? v.revision : 0
   } as unknown as CampusItem;
   item.fieldEvidence = readFieldEvidence(v.fieldEvidence, item);
@@ -137,12 +141,14 @@ export function readAppData(text: string | null): AppData | null {
     return { version: 2, items, rawMessages, saved: strings(v.saved), dismissed: strings(v.dismissed), preferences: normalizePreferences(v.preferences), profile, feedback, gradeBook: validateGradeBook(v.gradeBook) || defaultGradeBook(), planner: normalizePlanner(v.planner, ids) };
   } catch { return null; }
 }
-export function fingerprint(item: Pick<CampusItem, "title" | "date" | "deadline" | "location" | "time" | "deadlineTime" | "endDate" | "endTime" | "eventStatus">): string {
-  return [item.title.normalize("NFKC").toLowerCase().replace(/[\p{P}\p{S}\s]+/gu, ""), item.date || "", item.time || "", item.deadline || "", item.deadlineTime || "",
-    (item.location || "").toLowerCase().trim(), item.eventStatus === "cancelled" ? "cancelled" : "", item.endDate || "", item.endTime || ""].join("|");
+export function fingerprint(item: Pick<CampusItem, "title" | "date" | "deadline" | "location" | "time" | "deadlineTime" | "endDate" | "endTime" | "eventStatus" | "course" | "section" | "academicType" | "sourceEventId" | "sourceName" | "mode" | "scope">): string {
+  return JSON.stringify([normalizeIdentity(item.title), normalizeIdentity(item.course), normalizeIdentity(item.section), item.academicType || "",
+    item.date, item.time, item.deadline, item.deadlineTime, (item.location || "").toLowerCase().trim(), (item.scope || "").toLowerCase().trim(),
+    item.eventStatus || "scheduled", item.endDate || null, item.endTime || null, item.mode === "example", item.sourceEventId ? [item.sourceName, item.sourceEventId] : null]);
 }
 export function mergeItems(existing: CampusItem[], incoming: CampusItem[]): { items: CampusItem[]; added: number; duplicates: number; mapping: Record<string, string> } {
   const keys = new Map(existing.map((item, index) => [fingerprint(item), index]));
+  for (const [index, item] of existing.entries()) if (!item.historicalOf) keys.set(fingerprint(item), index);
   const items = existing.map(i => ({ ...i })); const mapping: Record<string, string> = {};
   let added = 0;
   for (const item of incoming) {
@@ -150,7 +156,7 @@ export function mergeItems(existing: CampusItem[], incoming: CampusItem[]): { it
     const index = keys.get(key);
     if (index !== undefined) {
       items[index] = { ...items[index], rawMessageIds: [...new Set([...(items[index].rawMessageIds || []), ...(item.rawMessageIds || [])])],
-        fieldEvidence: mergeFieldEvidence(items[index], item) };
+        fieldEvidence: mergeFieldEvidence(items[index], item), aiImportant: Boolean(items[index].aiImportant || item.aiImportant) };
       mapping[item.id] = items[index].id; continue;
     }
     keys.set(key, items.length); items.push(item); mapping[item.id] = item.id; added++;

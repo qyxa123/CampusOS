@@ -8,13 +8,16 @@ import { dayKey, daysAway, prettyDay, prettyTime } from "../lib/dates.ts";
 import { evaluateImportance, importantItems, isOverdue, rawForItem } from "../lib/importance.ts";
 import { SIMULATION_SCENARIOS } from "../lib/reconciliation.ts";
 import { safeUrl } from "../lib/validation.ts";
+import { changeBlocked, isCurrentNotice, noticePublication } from "../lib/notice-changes.ts";
+import { isAcademic, plannerEntries } from "../lib/planner.ts";
+import { rankItems } from "../lib/ranking.ts";
 import { citedOriginal, fieldEvidencePanel } from "./field-evidence.ts";
 
 export function phaseItems(s: UIState): CampusItem[] {
-  return s.data.items.filter(i => (!s.hideExamples || i.mode !== "example") && (!s.courseFilter || i.course === s.courseFilter));
+  return s.data.items.filter(i => isCurrentNotice(i) && (!s.hideExamples || i.mode !== "example") && (!s.courseFilter || i.course === s.courseFilter));
 }
-function courseFilter(s: UIState): string {
-  const courses = [...new Set([...s.data.items.map(i => i.course).filter(Boolean), ...s.data.profile.courses.map(c => c.code)])].sort();
+export function courseFilter(s: UIState): string {
+  const courses = [...new Set([...s.data.items.map(i => i.course), ...s.data.rawMessages.map(raw => raw.course), ...s.data.profile.courses.map(c => c.code)].filter(Boolean))].sort();
   return `<label class="compact-label">Course<select id="course-filter"><option value="">All courses</option>${courses.map(c => `<option value="${esc(c)}" ${s.courseFilter === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>`;
 }
 function badges(item: CampusItem): string {
@@ -34,27 +37,60 @@ function tile(item: CampusItem, s: UIState): string {
   return `<article class="panel compact-item">${badges(item)}${action("detail", `<h3>${esc(item.title)}</h3>`, "card-title", `data-id="${esc(item.id)}"`)}<p>${esc(item.summary)}</p><div class="compact-meta">${icon("calendar", 14)} ${item.deadline ? "Due " : ""}${prettyDay(item.deadline || item.date, s.now)}${(item.deadline ? item.deadlineTime : item.time) ? ` · ${prettyTime(item.deadline ? item.deadlineTime : item.time)} ET` : ""}</div>${item.academicType ? `<div class="academic-fact"><strong>${esc(remaining(item, s.now))}</strong><span>Scope: ${esc(item.scope || "Not provided in the source")}</span></div>` : ""}<div class="compact-source">${icon("file", 13)} ${esc(item.sourceName)}</div></article>`;
 }
 function section(title: string, intro: string, content: string, view: string): string {
-  return `<section class="dashboard-section"><div class="section-title"><div><h2>${title}</h2><p>${intro}</p></div>${action("navigate", `View all ${icon("arrow", 15)}`, "text-button", `data-view="${view}"`)}</div>${content}</section>`;
+  return `<section class="dashboard-section"><div class="section-title"><div><h2>${title}</h2>${intro ? `<p>${intro}</p>` : ""}</div>${action("navigate", `View all ${icon("arrow", 15)}`, "text-button", `data-view="${view}"`)}</div>${content}</section>`;
 }
 function empty(text: string): string { return `<div class="panel module-empty">${icon("compass", 24)}<p>${text}</p></div>`; }
-function importantPanel(s: UIState): string {
-  const rows = importantItems(phaseItems(s), s.data.rawMessages, s.now);
-  const raws = s.data.rawMessages.filter(r => r.attention === "open" && (!s.hideExamples || !r.example) && !r.itemIds.some(id => s.data.items.some(i => i.id === id)) && evaluateImportance(r).important);
-  return `<section class="attention-panel" aria-labelledby="attention-title"><div class="section-title"><div><div class="section-eyebrow">${icon("flag", 14)} PROTECTED FROM PERSONAL RANKING</div><h2 id="attention-title">Important & needs a look <span class="count-pill">${rows.length + raws.length}</span></h2><p>Important does not mean verified. Check the original before acting.</p></div>${action("navigate", "All notices", "text-button", 'data-view="notices"')}</div>
-  <div class="attention-list">${rows.slice(0, 5).map(({ item, importance }) => `<div class="attention-row ${importance.overdue ? "overdue" : ""}"><span class="attention-marker">${icon(importance.overdue ? "clock" : "flag", 18)}</span><div>${badges(item)}${action("detail", `<h3>${esc(item.title)}</h3>`, "card-title", `data-id="${esc(item.id)}"`)}<p>${esc(importance.reasons[0])}</p>${item.previousSchedule ? `<small>Before: ${esc(item.previousSchedule)} · Now: ${esc(prettyDay(item.date, s.now))} ${esc(prettyTime(item.time))}${item.location ? `, ${esc(item.location)}` : ""}</small>` : ""}</div><div class="attention-actions"><span>${esc(remaining(item, s.now))}</span>${action("complete", "Mark handled", "text-button", `data-id="${esc(item.id)}"`)}</div></div>`).join("")}${raws.slice(0, 3).map(raw => `<div class="attention-row"><span class="attention-marker">${icon("file", 18)}</span><div><span class="warning-badge">Original saved · ${esc(raw.status.replaceAll("_", " "))}</span>${action("raw", `<h3>${esc(raw.originalText.split("\n")[0].slice(0, 110))}</h3>`, "card-title", `data-id="${esc(raw.id)}"`)}<p>${esc(evaluateImportance(raw).reasons[0])}</p></div></div>`).join("")}${!rows.length && !raws.length ? '<p class="attention-clear">No unresolved protected items in the current view. All saved originals remain available in All notices.</p>' : ""}</div>${rows.length > 5 ? action("navigate", `See ${rows.length - 5} more protected items`, "text-button", 'data-view="academics"') : ""}</section>`;
+function scheduleLabel(item: CampusItem, now: Date): string {
+  if (item.eventStatus === "cancelled") return "Cancelled";
+  const date = item.deadline || item.date;
+  const time = item.deadline ? item.deadlineTime : item.time;
+  return date ? `${prettyDay(date, now)}${time ? ` · ${prettyTime(time)} ET` : ""}` : "Date needs review";
 }
-export function dashboard(s: UIState, balance = ""): string {
-  const items = phaseItems(s); const dated = calendarEntries(items, s.data.profile.timezone).filter(e => e.date >= dayKey(s.now)).slice(0, 4);
-  const academics = items.filter(i => i.academicType && !i.completed).slice(0, 3);
-  const activities = items.filter(i => !i.academicType && i.date && !i.completed).slice(0, 3);
-  const updates = items.filter(i => !i.academicType && !i.date).slice(0, 3);
-  const pending = s.data.rawMessages.filter(r => ["failed", "empty", "needs_review", "saved"].includes(r.status) && (!s.hideExamples || !r.example));
-  return `${importantPanel(s)}<div class="dashboard-summary"><span>${icon("file", 18)}<b>${s.data.rawMessages.length}</b> saved originals</span><span>${icon("calendar", 18)}<b>${dated.length}</b> upcoming on this page</span><span>${icon("info", 18)}<b>${pending.length}</b> need processing / review</span>${action("navigate", `${s.data.preferences.learning}% learning · ${100 - s.data.preferences.learning}% life ${icon("sliders", 15)}`, "text-button", 'data-view="preferences"')}</div>
-    <div class="dashboard-intro-grid"><div class="dashboard-welcome"><span class="section-eyebrow">ONE CAMPUS. A LITTLE MORE CLARITY.</span><h2>Learning, living,<br>and everything between.</h2><p>Saved originals, important changes, your week ahead.<br>One place to find the next useful thing.</p><label class="example-toggle"><input id="hide-examples" type="checkbox" ${s.hideExamples ? "checked" : ""}/> Hide fictional examples</label></div>${balance}</div>
-    ${section("Coming up", "Dates from the same records used throughout your dashboard.", dated.length ? `<div class="agenda-list">${dated.map(e => action("detail", `<span class="agenda-date">${prettyDay(e.date, s.now)}</span><span><b>${esc(e.title)}</b><small>${e.time ? `${prettyTime(e.time)} ET` : "Date only · no specific hour"}${e.blocked ? " · Needs review" : ""}</small></span>${icon("chevron", 16)}`, "agenda-row", `data-id="${esc(e.itemId)}"`)).join("")}</div>` : empty("No dated items yet. Unknown dates are kept in notifications, not invented."), "calendar")}
-    ${section("Academics", "Next assessments, homework, and course changes.", academics.length ? `<div class="module-cards">${academics.map(i => tile(i, s)).join("")}</div>` : empty("Import a course notice with Course, Date, Scope, or Deadline fields to start."), "academics")}
-    ${section("Clubs & activities", "Make room for your campus life. Registration happens on official sites.", activities.length ? `<div class="module-cards">${activities.map(i => tile(i, s)).join("")}</div>` : empty("Your dated activities will appear here."), "activities")}
-    ${section("Campus updates & opportunities", "News can be useful even when it has no calendar date.", updates.length ? `<div class="module-cards">${updates.map(i => tile(i, s)).join("")}</div>` : empty("Undated news and opportunities stay available in All notices."), "updates")}`;
+
+function importantPanel(s: UIState): string {
+  const rows = importantItems(s.data.items.filter(item => !s.hideExamples || item.mode !== "example"), s.data.rawMessages, s.now);
+  const raws = s.data.rawMessages.filter(r => r.attention === "open" && (!s.hideExamples || !r.example) && (!r.snoozedUntil || Date.parse(r.snoozedUntil) <= s.now.getTime())
+    && !r.itemIds.length && evaluateImportance(r).important);
+  const changes = rows.slice(0, 8).map(({ item, importance }) => {
+    const old = item.pendingChange && s.data.items.find(candidate => isCurrentNotice(candidate) && item.relatedItemIds?.includes(candidate.id));
+    const label = item.pendingChange ? "Review change" : "View notice";
+    return `<article class="attention-row ${importance.overdue ? "overdue" : ""}">
+      <span class="attention-marker">${icon(importance.overdue ? "clock" : "flag", 18)}</span><div>${badges(item)}
+      ${action("detail", `<h3>${esc(item.title)}</h3>`, "card-title", `data-id="${esc(item.id)}"`)}
+      <p>${old ? `Current ${esc(scheduleLabel(old, s.now))} → Proposed ${esc(scheduleLabel(item, s.now))}` : esc(importance.reasons[0])}</p>
+      ${item.pendingChange ? `<small>${esc(item.sourceName)}${item.location ? ` · ${esc(item.location)}` : " · Location needs review"}</small>` : ""}</div>
+      <div class="attention-actions">${action("detail", label, "text-button", `data-id="${esc(item.id)}" aria-label="${label} for ${esc(item.title)}"`)}</div></article>`;
+  }).join("");
+  const originals = raws.slice(0, 4).map(raw => `<article class="attention-row"><span class="attention-marker">${icon("file", 18)}</span><div>
+    <span class="warning-badge">Original saved · ${esc(raw.status.replaceAll("_", " "))}</span>
+    ${action("raw", `<h3>${esc(raw.originalText.split("\n")[0].slice(0, 110))}</h3>`, "card-title", `data-id="${esc(raw.id)}"`)}
+    <p>${esc(evaluateImportance(raw).reasons[0])}</p></div></article>`).join("");
+  return `<section class="attention-panel" aria-labelledby="attention-title"><div class="section-title"><h2 id="attention-title">Important updates</h2>
+    ${action("navigate", "All notices", "text-button", 'data-view="notices"')}</div><div class="attention-list">${changes}${originals}
+    ${!changes && !originals ? '<p class="attention-clear">No important updates need attention.</p>' : ""}</div></section>`;
+}
+
+export function dashboard(s: UIState): string {
+  const items = phaseItems(s);
+  const upcoming = plannerEntries(s.data, dayKey(s.now), 7, s.hideExamples).slice(0, 7);
+  const academics = items.filter(i => isAcademic(i) && !i.completed && (i.deadline || i.date || "9999") >= dayKey(s.now))
+    .sort((a, b) => (a.deadline || a.date || "9999").localeCompare(b.deadline || b.date || "9999"));
+  const courses = [...new Map(academics.slice().reverse().map(item => [item.course || "", item])).values()].reverse().slice(0, 4);
+  const eligible = items.filter(item => !isAcademic(item) && item.eventStatus !== "cancelled" && !s.data.dismissed.includes(item.id));
+  const recommended = rankItems(eligible, s.data.preferences, s.now, s.data.feedback);
+  const activities = recommended.filter(({ item }) => item.date).slice(0, 3);
+  const news = recommended.filter(({ item }) => !item.date).slice(0, 3);
+  const agenda = upcoming.map(entry => action(entry.itemId ? "detail" : "edit-personal",
+    `<span class="agenda-date">${esc(prettyDay(entry.date, s.now))}</span><span><b>${esc(entry.title)}</b><small>${entry.time ? esc(prettyTime(entry.time)) : "Date only"}${entry.example ? " · Example" : ""}</small></span>${icon("chevron", 16)}`,
+    "agenda-row", `data-id="${esc(entry.itemId || entry.eventId)}"`)).join("");
+  const cards = (rows: typeof recommended, emptyText: string) => rows.length
+    ? `<div class="module-cards">${rows.map(({ item, reason }) => `<div>${tile(item, s)}<p class="dashboard-reason">${esc(reason)}</p></div>`).join("")}</div>`
+    : empty(emptyText);
+  return `${importantPanel(s)}
+    ${section("This week", "", agenda ? `<div class="agenda-list">${agenda}</div>` : empty("No plans in the next seven days."), "calendar")}
+    ${section("Academics", "Next coursework by course", courses.length ? `<div class="module-cards">${courses.map(i => tile(i, s)).join("")}</div>` : empty("No upcoming coursework."), "academics")}
+    ${section("Clubs & activities", "", cards(activities, "No upcoming activities."), "activities")}
+    ${section("Campus updates & opportunities", "", cards(news, "No campus updates."), "updates")}`;
 }
 export function calendarPage(s: UIState): string {
   const items = phaseItems(s); const entries = calendarEntries(items, s.data.profile.timezone).filter(e => (s.calendarType || "all") === "all" || e.type === s.calendarType);
@@ -78,8 +114,8 @@ export function activityPage(s: UIState): string {
 export function noticesPage(s: UIState): string {
   const sources = [...new Set(s.data.rawMessages.map(r => r.sourceName))].sort();
   const q = s.query.trim().toLowerCase();
-  const messages = s.data.rawMessages.filter(r => (!s.hideExamples || !r.example) && (!s.sourceFilter || s.sourceFilter === r.sourceName) && (!q || `${r.originalText} ${r.sourceName}`.toLowerCase().includes(q)) && (!s.courseFilter || r.course === s.courseFilter || r.itemIds.some(id => s.data.items.some(i => i.id === id && i.course === s.courseFilter)) || r.originalText.toLowerCase().includes(s.courseFilter.toLowerCase()))).slice().reverse();
-  return `<p class="page-intro">Every saved original, including failed or empty extraction, remains here. Summaries never replace source messages.</p><div class="module-toolbar">${courseFilter(s)}<label class="compact-label">Source<select id="source-filter"><option value="">All sources</option>${sources.map(source => `<option ${s.sourceFilter === source ? "selected" : ""} value="${esc(source)}">${esc(source)}</option>`).join("")}</select></label></div><div class="raw-list">${messages.map(r => {
+  const messages = s.data.rawMessages.filter(r => (!s.hideExamples || !r.example) && (!s.sourceFilter || s.sourceFilter === r.sourceName) && (!s.noticeStatus || s.noticeStatus === r.status) && (!q || `${r.originalText} ${r.sourceName}`.toLowerCase().includes(q)) && (!s.courseFilter || r.course === s.courseFilter || r.itemIds.some(id => s.data.items.some(i => i.id === id && i.course === s.courseFilter)) || r.originalText.toLowerCase().includes(s.courseFilter.toLowerCase()))).slice().reverse();
+  return `<p class="page-intro">Every saved original, including failed or empty extraction, remains here. Summaries never replace source messages.</p><div class="module-toolbar">${courseFilter(s)}<label class="compact-label">Source<select id="source-filter"><option value="">All sources</option>${sources.map(source => `<option ${s.sourceFilter === source ? "selected" : ""} value="${esc(source)}">${esc(source)}</option>`).join("")}</select></label><label class="compact-label">Processing<select id="notice-status"><option value="">All statuses</option>${["saved", "processing", "needs_review", "ready", "empty", "failed"].map(status => `<option value="${status}" ${s.noticeStatus === status ? "selected" : ""}>${status.replaceAll("_", " ")}</option>`).join("")}</select></label></div><div class="raw-list">${messages.map(r => {
     const importance = evaluateImportance(r); const related = s.data.items.filter(i => r.itemIds.includes(i.id));
     return `<article class="panel raw-card"><div class="notice-badges"><span class="status-pill">${esc(r.status.replaceAll("_", " "))}</span>${r.example ? '<span class="provenance example">EXAMPLE</span>' : ""}${importance.important ? '<span class="warning-badge">Rule-protected</span>' : ""}${r.previousVersionId ? '<span class="soft-badge">Updated version</span>' : ""}${r.attachments.some(a => a.status !== "parsed") ? '<span class="warning-badge">Attachments partial</span>' : ""}</div>${action("raw", `<h2>${esc(r.originalText.split("\n")[0].slice(0, 140))}</h2>`, "card-title", `data-id="${esc(r.id)}"`)}<p class="raw-excerpt">${esc(r.originalText.slice(0, 280))}</p><div class="raw-footer"><span>${esc(r.sourceName)} · ${esc(r.capturedAt.slice(0, 10))} · ${related.length} derived item(s)</span>${action("raw", `Original & history ${icon("arrow", 14)}`, "text-button", `data-id="${esc(r.id)}"`)}</div>${r.error ? `<p class="warning-text">${esc(r.error)}</p>` : ""}</article>`;
   }).join("") || empty("No matching originals. Clear the filters or import a notice.")}</div>`;
@@ -104,13 +140,42 @@ export function itemFields(item: CampusItem): string {
   const field = (key: keyof CampusItem, label: string, type = "text") => `<label>${label}<input id="edit-${esc(item.id)}-${key}" data-edit-item="${esc(item.id)}" data-item-field="${key}" type="${type}" value="${esc(item[key] || "")}" ${type === "text" ? 'maxlength="1000"' : ""} /></label>`;
   return `<div class="item-edit-grid">${field("title", "Title")}${field("course", "Course · optional")}${field("section", "Section · optional")}${field("date", "Event date", "date")}${field("time", "Start time · Eastern", "time")}${field("endDate", "End date · optional", "date")}${field("endTime", "End time · optional", "time")}${field("deadline", "Deadline date", "date")}${field("deadlineTime", "Deadline time · Eastern", "time")}${field("location", "Location · blank if unknown")}${field("scope", "Exam / quiz scope · source fact")}${field("price", "Cost · blank means unknown")}${field("conditions", "Registration conditions")}${field("registrationUrl", "Official registration URL", "url")}<label>Academic type<select data-edit-item="${esc(item.id)}" data-item-field="academicType"><option value="">Not academic / unknown</option>${["quiz", "exam", "homework", "office_hours", "course_notice"].map(t => `<option value="${t}" ${item.academicType === t ? "selected" : ""}>${t.replaceAll("_", " ")}</option>`).join("")}</select></label><label>Event status<select data-edit-item="${esc(item.id)}" data-item-field="eventStatus">${["scheduled", "rescheduled", "cancelled"].map(t => `<option value="${t}" ${(item.eventStatus || "scheduled") === t ? "selected" : ""}>${t}</option>`).join("")}</select></label></div>`;
 }
+function changeReview(item: CampusItem, s: UIState): string {
+  const candidates = s.data.items.filter(current => isCurrentNotice(current) && item.relatedItemIds?.includes(current.id));
+  const arrangement = (notice: CampusItem, title: string) => {
+    const published = noticePublication(notice, s.data.rawMessages);
+    return `<section class="change-arrangement"><h4>${title}</h4><p><strong>${esc(scheduleLabel(notice, s.now))}</strong>
+      ${notice.course ? ` · ${esc(notice.course)}` : ""}${notice.section ? ` · Section ${esc(notice.section)}` : ""}</p>
+      <p class="module-note">${esc(notice.sourceName)}${published ? ` · Published ${esc(published)}` : ""}</p>
+      ${fieldEvidencePanel(notice, s.data.rawMessages, false, item.id)}</section>`;
+  };
+  const comparisons = candidates.map(current => {
+    const blocked = changeBlocked(item, current, s.data.rawMessages);
+    const attrs = `data-id="${esc(item.id)}" data-current="${esc(current.id)}"`;
+    return `<div class="change-candidate">${arrangement(current, candidates.length > 1 ? "Possible current arrangement" : "Current arrangement")}
+      ${blocked ? `<p class="warning-text">${esc(blocked)}</p>` : ""}
+      <div class="change-actions">${action("apply-change", "Confirm change", "button primary", `${attrs}${blocked ? " disabled" : ""}`)}
+      ${action("decline-change", "Keep current", "button secondary", attrs)}</div></div>`;
+  }).join("");
+  return `<section class="conflict-box change-review"><h3>Review schedule change</h3>
+    ${candidates.length > 1 ? "<p>Choose which arrangement this notice changes.</p>" : ""}
+    ${arrangement(item, "Proposed arrangement")}${comparisons}<div class="change-actions">
+    ${action("defer-change", "Review later", "button secondary", `data-id="${esc(item.id)}"`)}
+    ${action("separate-change", "Keep as separate notice", "text-button", `data-id="${esc(item.id)}"`)}</div></section>`;
+}
+
 export function itemExtra(item: CampusItem, s: UIState): string {
   const raws = s.data.rawMessages.filter(r => item.rawMessageIds?.includes(r.id));
   const importance = evaluateImportance(rawForItem(item, s.data.rawMessages), item, s.now);
-  return `${badges(item)}${fieldEvidencePanel(item, raws)}<div class="extra-facts">${item.course ? `<p><b>Course</b> ${esc(item.course)}${item.section ? ` · Section ${esc(item.section)}` : ""}</p>` : ""}<p><b>Cost:</b> ${esc(item.price || "Unknown")} · <b>Conditions:</b> ${esc(item.conditions || "Not provided")}</p>${item.previousSchedule ? `<p><b>Previous arrangement:</b> ${esc(item.previousSchedule)}</p>` : ""}</div>${importance.important ? `<div class="evidence-box"><h3>Why this is protected</h3><ul>${importance.reasons.map(r => `<li>${esc(r)}</li>`).join("")}</ul>${importance.evidence.map(q => `<blockquote>${esc(q)}</blockquote>`).join("")}</div>` : ""}
-    ${item.relatedItemIds?.length ? `<div class="conflict-box"><h3>Possible different sessions or conflicting arrangements</h3><p>No version was overwritten. Compare originals, confirm the correct details, and mark superseded tasks handled.</p>${item.relatedItemIds.map(id => action("detail", `Compare: ${esc(s.data.items.find(i => i.id === id)?.title || id)}`, "text-button", `data-id="${esc(id)}"`)).join("")}</div>` : ""}
+  const history = s.data.items.filter(previous => previous.historicalOf === item.id).sort((a, b) => (b.revision || 0) - (a.revision || 0));
+  const historyLink = (id: string, label: string) => action("detail", esc(label), "text-button", `data-id="${esc(id)}"`);
+  return `${badges(item)}${item.pendingChange ? changeReview(item, s) : fieldEvidencePanel(item, raws)}
+    ${item.historicalOf ? `<div class="conflict-box"><p>${item.historyReason === "declined" ? "Update declined." : "Earlier arrangement."}</p>${historyLink(item.historicalOf, "View current arrangement")}</div>` : ""}
+    ${history.length ? `<div class="source-evidence"><h3>Schedule history</h3>${history.map(previous => historyLink(previous.id, `${previous.historyReason === "declined" ? "Declined" : "Earlier"} · ${scheduleLabel(previous, s.now)} · ${previous.sourceName}`)).join("")}</div>` : ""}
+    <div class="extra-facts">${item.course ? `<p><b>Course</b> ${esc(item.course)}${item.section ? ` · Section ${esc(item.section)}` : ""}</p>` : ""}<p><b>Cost:</b> ${esc(item.price || "Unknown")} · <b>Conditions:</b> ${esc(item.conditions || "Not provided")}</p>${item.previousSchedule ? `<p><b>Previous arrangement:</b> ${esc(item.previousSchedule)}</p>` : ""}</div>${importance.important ? `<div class="evidence-box"><h3>Why this is protected</h3><ul>${importance.reasons.map(r => `<li>${esc(r)}</li>`).join("")}</ul>${importance.evidence.map(q => `<blockquote>${esc(q)}</blockquote>`).join("")}</div>` : ""}
+    ${!item.pendingChange && !item.historicalOf && item.relatedItemIds?.length ? `<div class="conflict-box"><h3>Possible different sessions or conflicting arrangements</h3><p>No version was overwritten. Compare originals, confirm the correct details, and mark superseded tasks handled.</p>${item.relatedItemIds.map(id => action("detail", `Compare: ${esc(s.data.items.find(i => i.id === id)?.title || id)}`, "text-button", `data-id="${esc(id)}"`)).join("")}</div>` : ""}
     <div class="source-evidence"><h3>All source records (${raws.length})</h3>${raws.map(r => action("raw", `${esc(r.sourceName)}${r.sourceVersion ? ` · version ${esc(r.sourceVersion)}` : ""} ${icon("arrow", 13)}`, "text-button", `data-id="${esc(r.id)}"`)).join("")}</div>
-    <div class="detail-links">${action("edit", "Correct details", "button secondary", `data-id="${esc(item.id)}"`)}${action("verify-item", "Confirm reviewed details", "button secondary", `data-id="${esc(item.id)}"`)}${action("complete", item.completed ? "Reopen item" : "Mark handled", "button secondary", `data-id="${esc(item.id)}"`)}</div><div class="detail-links">${action("more", "More like this", "text-button", `data-id="${esc(item.id)}"`)}${safeUrl(item.registrationUrl) ? `<a class="button secondary" href="${esc(safeUrl(item.registrationUrl))}" target="_blank" rel="noopener noreferrer">Go to registration ${icon("external", 14)}</a>` : ""}</div>`;
+    <div class="detail-links">${action("edit", "Correct details", "button secondary", `data-id="${esc(item.id)}"`)}${isCurrentNotice(item) ? action("verify-item", "Confirm reviewed details", "button secondary", `data-id="${esc(item.id)}"`) + action("complete", item.completed ? "Reopen item" : "Mark handled", "button secondary", `data-id="${esc(item.id)}"`) : ""}</div><div class="detail-links">${action("more", "More like this", "text-button", `data-id="${esc(item.id)}"`)}${safeUrl(item.registrationUrl) ? `<a class="button secondary" href="${esc(safeUrl(item.registrationUrl))}" target="_blank" rel="noopener noreferrer">Go to registration ${icon("external", 14)}</a>` : ""}</div>`;
 }
 function rawDialog(raw: RawMessage, s: UIState, modal: Extract<UIState["modal"], { type: "raw" }>): string {
   const importance = evaluateImportance(raw);

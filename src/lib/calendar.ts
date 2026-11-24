@@ -1,6 +1,7 @@
 import type { CampusItem } from "./types.ts";
 import { addDays, CAMPUS_TIMEZONE, validDay, wallTimeToUTC as resolveWallTime } from "./dates.ts";
 import { safeUrl } from "./validation.ts";
+import { isCurrentNotice } from "./notice-changes.ts";
 
 export interface CalendarEntry {
   id: string; itemId: string; type: "event" | "deadline"; title: string; date: string; time: string | null;
@@ -11,7 +12,7 @@ export interface CalendarEntry {
 export function calendarEntries(items: CampusItem[], timezone = CAMPUS_TIMEZONE): CalendarEntry[] {
   const out: CalendarEntry[] = [];
   for (const item of items) {
-    if (item.completed) continue;
+    if (!isCurrentNotice(item) || item.completed || item.eventStatus === "cancelled") continue;
     for (const type of ["event", "deadline"] as const) {
       const date = type === "event" ? item.date : item.deadline;
       if (!date) continue;
@@ -22,7 +23,7 @@ export function calendarEntries(items: CampusItem[], timezone = CAMPUS_TIMEZONE)
         title: `${item.mode === "example" ? "[EXAMPLE] " : ""}${type === "deadline" ? "Deadline: " : ""}${item.title}`,
         date, time, endDate: type === "event" ? item.endDate || null : null, endTime: type === "event" ? item.endTime || null : null,
         timezone, location: item.location, url: safeUrl(item.registrationUrl || item.sourceUrl), sourceName: item.sourceName,
-        example: item.mode === "example", cancelled: item.eventStatus === "cancelled", revision: item.revision || 0,
+        example: item.mode === "example", cancelled: false, revision: item.revision || 0,
         blocked: item.reviewState === "conflict" ? "Conflicting details: review and confirm this item first." : item.reviewState !== "verified" ? "Review and confirm these details before export." : unresolvedClock ? "The original states a clock time that still needs review." : null };
       if (time && !entry.blocked) { try { wallTimeToUTC(date, time, timezone); } catch (error) { entry.blocked = (error as Error).message; } }
       if (entry.endTime && !entry.blocked) {

@@ -6,18 +6,19 @@ import { isCalendarText, MAX_CALENDAR_CHARS, safeUrl } from "../lib/validation.t
 import type { ImportModal, UIState } from "./state.ts";
 import { icon } from "./icons.ts";
 import { esc as escapeHTML, action } from "./html.ts";
-import { activityPage, noticesPage, gradesPage, profilePanel, itemFields, itemExtra, phaseModal } from "./phase1.ts";
-import { assistant, calendarBoard, coursework, activityDeck, plannerDashboard, plannerModal } from "./planner-ui.ts";
+import { activityPage, noticesPage, gradesPage, profilePanel, itemFields, itemExtra, phaseModal, dashboard, simulationPanel } from "./phase1.ts";
+import { assistant, calendarBoard, coursework, activityDeck, plannerModal } from "./planner-ui.ts";
 import { preferenceQuiz } from "./preference-quiz.ts";
+import { isCurrentNotice } from "../lib/notice-changes.ts";
 import { fieldEvidencePanel } from "./field-evidence.ts";
 export function esc(value: unknown): string { return escapeHTML(value); }
 
 const sourceIcon = (i: CampusItem) => i.sourceKind === "email" ? "mail" : i.sourceKind === "groupme" ? "people" : "globe";
 const sourceName = (i: CampusItem) => i.sourceName.replace(/ · example$/, "");
-const viewNames: Record<View, string> = { today: "Today", calendar: "Calendar", academics: "Coursework", activities: "Activity", updates: "Campus updates", notices: "Notices", grades: "Grade calculator", discover: "Discover", saved: "Saved", sources: "Sources", preferences: "Preferences" };
+const viewNames: Record<View, string> = { today: "Dashboard", calendar: "Calendar", academics: "Coursework", activities: "Activity", updates: "Campus updates", notices: "Notices", grades: "Grade calculator", discover: "Discover", saved: "Saved", sources: "Sources", preferences: "Preferences" };
 
 export function visibleItems(s: UIState): RankedItem[] {
-  const eligible = s.data.items.filter(i => !s.data.dismissed.includes(i.id) && (!s.hideExamples || i.mode !== "example"));
+  const eligible = s.data.items.filter(i => isCurrentNotice(i) && !s.data.dismissed.includes(i.id) && (!s.hideExamples || i.mode !== "example"));
   const ranked = s.view === "saved" ? eligible.filter(i => s.data.saved.includes(i.id)).map(item => ({ item, score: 0, reason: isExpired(item, s.now) ? "Past item · saved for reference" : "Saved to your collection", urgent: false })) : rankItems(eligible, s.data.preferences, s.now, s.data.feedback);
   const q = s.query.trim().toLocaleLowerCase();
   return ranked.filter(({ item: i }) => (s.filter === "all" || (s.filter === "deadline" ? Boolean(i.deadline) : i.category === s.filter)) && (!q || [i.title, i.summary, i.sourceName, i.location || "", ...i.interests].join(" ").toLocaleLowerCase().includes(q)));
@@ -36,8 +37,8 @@ function balance(s: UIState): string {
   </section>`;
 }
 function sidebar(s: UIState): string {
-  const primary: [View, string, string][] = [["calendar", "calendar", "Calendar"], ["academics", "book", "Coursework"], ["activities", "people", "Activity"]];
-  const secondary: [View, string, string][] = [["notices", "file", "All notices"], ["saved", "bookmark", "Saved"], ["sources", "layers", "Sources"], ["grades", "cap", "Grade what-if"], ["discover", "compass", "Discover"]];
+  const primary: [View, string, string][] = [["today", "home", "Dashboard"], ["calendar", "calendar", "Calendar"], ["academics", "book", "Coursework"], ["activities", "people", "Activity"]];
+  const secondary: [View, string, string][] = [["notices", "file", "All notices"], ["updates", "globe", "Campus updates"], ["saved", "bookmark", "Saved"], ["sources", "layers", "Sources"], ["grades", "cap", "Grade what-if"], ["discover", "compass", "Discover"]];
   const links = (items: [View, string, string][]) => items.map(([v, i, label]) => action("navigate", `${icon(i, 19)}<span class="nav-text">${label}</span>`, `nav-link ${s.view === v ? "active" : ""}`, `data-view="${v}" aria-label="${label}" title="${label}" ${s.view === v ? 'aria-current="page"' : ""}`)).join("");
   return `${s.mobileNav ? action("mobile-menu", "", "sidebar-backdrop", 'aria-label="Close navigation overlay"') : ""}<aside class="sidebar ${s.mobileNav ? "is-open" : ""}"><div class="brand-row"><a class="brand" href="/" aria-label="Campus Compass home"><span class="brand-mark">${icon("compass", 26)}</span><span class="brand-text">campus<br><strong>compass<span>.</span></strong></span></a>${action("sidebar-toggle", icon("panel", 17), "icon-button sidebar-toggle", `aria-label="${s.data.planner?.collapsed ? "Expand" : "Collapse"} sidebar" aria-expanded="${!s.data.planner?.collapsed}"`)}${action("mobile-menu", icon("x", 18), "icon-button mobile-nav-close", 'aria-label="Close navigation"')}</div>
     <nav class="primary-nav" aria-label="Main navigation">${links(primary)}</nav>
@@ -144,7 +145,7 @@ export function renderApp(s: UIState): string {
   const searchable = ["notices", "updates", "discover", "saved"].includes(s.view);
   return `<div class="app-layout quiet-layout psu-layout ${s.data.planner?.collapsed ? "sidebar-collapsed" : ""}">${sidebar(s)}<main class="main-shell"><div class="page-content view-${s.view}"><header class="page-heading"><div class="page-title">${action("mobile-menu", icon("menu", 21), "icon-button mobile-menu", `aria-label="Toggle navigation" aria-expanded="${s.mobileNav}"`)}<h1>${viewNames[s.view]}</h1></div><div class="page-actions">${s.sampleMode ? '<span class="sample-workspace-label">Student example</span>' : ""}${searchable ? `<label class="search-box">${icon("search", 17)}<input id="campus-search" type="search" placeholder="Search" aria-label="Search notices" value="${esc(s.query)}" /></label>` : ""}${s.view === "preferences" ? action("navigate", `Done ${icon("arrow", 15)}`, "button primary small", 'data-view="activities" aria-label="Done, return to Activity"') : action("import", `${icon("plus", 16)} Import`, "button secondary small", 'aria-label="Import notice"')}</div></header>
     ${s.storageWarning || !s.storageWritable ? `<div class="storage-warning" role="alert">${esc(s.storageWarning || "Changes are temporary. Export your data to keep a copy.")} ${action("export", "Export / recovery copy", "text-button")}</div>` : ""}
-    ${s.view === "today" ? plannerDashboard(s) : s.view === "calendar" ? calendarBoard(s) : s.view === "academics" ? coursework(s, true) : s.view === "activities" ? activityDeck(s) : s.view === "updates" ? activityPage(s) : s.view === "notices" ? noticesPage(s) : s.view === "grades" ? gradesPage(s) : s.view === "sources" ? sources(s) : s.view === "preferences" ? preferences(s) : feed(s)}
+    ${s.view === "today" ? dashboard(s) : s.view === "calendar" ? calendarBoard(s) : s.view === "academics" ? coursework(s, true) : s.view === "activities" ? activityDeck(s) : s.view === "updates" ? activityPage(s) : s.view === "notices" ? noticesPage(s) : s.view === "grades" ? gradesPage(s) : s.view === "sources" ? sources(s) + simulationPanel(s) : s.view === "preferences" ? preferences(s) : feed(s)}
     </div></main>${assistant(s)}${modal(s)}${s.toast ? `<div class="toast" role="status">${icon("check", 17)}<span>${esc(s.toast)}</span>${s.undoId ? action("undo-dismiss", "Undo", "toast-undo") : ""}${action("close-toast", icon("x", 14), "icon-button", 'aria-label="Dismiss notification"')}</div>` : ""}</div>`;
 }
 export function exampleNotice(now: Date): string {

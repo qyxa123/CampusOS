@@ -470,3 +470,14 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .field-evidence dd small,.field-evidence button,.field-evidence blockquote{display:block;margin:4px 0 0;font-size:11px;text-align:left}
 .field-evidence button{text-decoration:underline;text-underline-offset:2px}
 #source-evidence-quote{background:#ffe39d;color:#192d46;scroll-margin:12px}
+
+.change-review{margin:18px 0;padding:15px;background:#f3f6fc;border:1px solid #d8e2f0;border-radius:9px}
+.change-arrangement{background:white;border:1px solid #dbe5f3;border-radius:8px;padding:12px;margin:10px 0}
+.change-arrangement>h4{margin:0 0 6px;font-size:14px}
+.change-arrangement>p{margin:5px 0;font-size:12px;overflow-wrap:anywhere}
+.change-arrangement .field-evidence{margin:10px 0 0}
+.change-candidate{border-top:1px solid #d8e2f0;padding-bottom:10px}
+.change-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.dashboard-reason{font-size:12px;color:#4b5871;margin:5px 9px 0}
+.psu-layout .task-toolbar{flex-wrap:wrap;gap:10px}
+@media(max-width:540px){.attention-row{grid-template-columns:auto minmax(0,1fr)}.attention-row .attention-actions{grid-column:2;align-items:flex-start}.change-review{padding:10px}}

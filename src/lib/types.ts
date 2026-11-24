@@ -43,6 +43,10 @@ export interface CampusItem {
   previousSchedule?: string | null;
   fieldEvidence?: FieldEvidence[];
   correctedFields?: EvidenceField[];
+  pendingChange?: boolean;
+  changeDeferredUntil?: string | null;
+  historicalOf?: string | null;
+  historyReason?: "superseded" | "declined";
 }
 export const EVIDENCE_FIELDS = ["date", "time", "endDate", "endTime", "deadline", "deadlineTime", "location", "scope", "eventStatus"] as const;
 export type EvidenceField = typeof EVIDENCE_FIELDS[number];

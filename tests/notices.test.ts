@@ -66,3 +66,21 @@ test("explicit dates preserve date-only precision and timed dates convert across
   const [named] = extractLocal(input("Quiz 3 is Wednesday, July 1, 2026, at 7 p.m. ET."));
   assert.deepEqual([named.date, named.time], ["2026-07-01", "19:00"]);
 });
+
+test("numbered assessments match within course and section while same-name campus activities remain separate", () => {
+  const data = createDemoData();
+  const add = (workspace: typeof data, text: string, section?: string) => {
+    const notice = { ...input(text), course: section ? "DEMO 101" : null, section };
+    const raw = newRawMessage(notice, workspace.rawMessages);
+    return finishImport({ ...workspace, rawMessages: [...workspace.rawMessages, raw] }, raw.id, extractLocal(notice)).data;
+  };
+  const first = add(data, "Title: Quiz 3\nDate: 2026-12-14\nTime: 6 PM", "001");
+  const second = add(first, "Title: Quiz 3\nDate: 2026-12-14\nTime: 6 PM", "002");
+  const mixed = add(second, "Title: Quiz 3\nDate: 2026-12-11\nTime: 7 PM\nStatus: rescheduled", "001");
+  const changes = mixed.items.filter(i => i.pendingChange);
+  assert.equal(changes.length, 1);
+  assert.deepEqual(changes[0].relatedItemIds, [first.items.at(-1)!.id]);
+  const one = add(mixed, "Title: Club Intro\nDate: 2026-12-11");
+  const two = add(one, "Title: Club Intro\nDate: 2026-12-18");
+  assert.equal(two.items.filter(item => item.title === "Club Intro" && !item.pendingChange).length, 2);
+});

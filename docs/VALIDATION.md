@@ -145,5 +145,11 @@ focus. Changes entered by the user do not inherit a citation for a prior value.
 Phase P0-2 passed 53 core/API and 26 DOM tests. Publication time and source zone
 are stored separately from capture time. The same old Quiz notice resolved to
 November 17 at noon when imported on two different dates. Tests verified
-date-only precision, Jakarta-independent Eastern display using a Tokyo source,
+date-only precision, Tokyo-to-Eastern conversion across midnight,
 and review for missing publication data and ambiguous DST wall times.
+
+Phase P0-3 passed 54 core/API and 27 DOM tests. The Quiz change rehearsal
+compared both source notices, exercised a failed confirmation write and a
+successful retry, and verified the stable item, historical room, coursework,
+calendar projection and persistence. A separate core test kept different
+sections and two same-title events on different weeks distinct.

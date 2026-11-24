@@ -1,5 +1,6 @@
 import type { AppData, CampusItem, PersonalEvent, PlannerData } from "./types.ts";
 import { addDays, dayKey, validDay, validTime } from "./dates.ts";
+import { isCurrentNotice } from "./notice-changes.ts";
 
 export interface PlannerEntry {
   id: string; itemId?: string; eventId?: string; date: string; title: string;
@@ -35,7 +36,7 @@ export function plannerEntries(data: AppData, start: string, count = 21, hideExa
   const end = addDays(start, Math.max(1, Math.min(count, 90)) - 1);
   const entries: PlannerEntry[] = [];
   for (const i of data.items) {
-    if (i.completed || i.eventStatus === "cancelled" || hideExamples && i.mode === "example") continue;
+    if (!isCurrentNotice(i) || i.completed || i.eventStatus === "cancelled" || hideExamples && i.mode === "example") continue;
     if (!isAcademic(i) && !(data.planner?.activityIds || []).includes(i.id)) continue;
     const dates = [{ date: i.date, time: i.time, deadline: false }, { date: i.deadline, time: i.deadlineTime, deadline: true }];
     for (const d of dates) {
