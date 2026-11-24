@@ -360,3 +360,51 @@ test("typing and browser voice initialize preferences, then opt-in grade import 
     assert.match(await page.locator("#grade-result").innerText(), /110\.00%/);
   } finally { await page.close(); }
 });
+
+test("Dashboard separates today from the week, and activities skip or preview before adding", { timeout: 35_000 }, async () => {
+  const page = await openPage({ viewport: { width: 1360, height: 900 } });
+  try {
+    assert.equal(await page.getByRole("heading", { name: "Today", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("heading", { name: "Important updates", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("heading", { name: "Coming up this week", exact: true }).count(), 1);
+    assert.equal(await page.getByRole("button", { name: /Grade What-if/i }).count(), 0);
+    await importNotice(page, { metadata: {}, text: "Title: Photography outing\nDate: 2026-12-09\nTime: 6 PM\nLocation: Studio 4\nCategory: life\nCost: Free" }, "Fictional photo club");
+    await importNotice(page, { metadata: {}, text: "Title: Night walk fixture\nDate: 2026-12-09\nTime: 8 PM\nCategory: life" }, "Fictional walking group");
+    await nav(page, "Activity").click();
+    await page.getByRole("button", { name: "Minimize to six-card overview" }).click();
+    const skipped = page.locator(".activity-card", { hasText: "Night walk fixture" });
+    await skipped.getByRole("button", { name: "Not now", exact: true }).click();
+    await skipped.waitFor({ state: "detached" });
+    assert.equal(await page.getByRole("dialog").count(), 0);
+
+    const planned = page.locator(".activity-card", { hasText: "Photography outing" });
+    const opener = planned.getByRole("button", { name: "Add Photography outing to calendar" });
+    const calendarIds = () => page.evaluate(() => JSON.parse(localStorage.getItem("campus-compass:v2")).planner.activityIds);
+    const initial = await calendarIds();
+    await opener.click();
+    const dialog = page.getByRole("dialog");
+    assert.match(await dialog.locator(".activity-preview-details").innerText(), /6 PM ET[\s\S]*Studio 4[\s\S]*Free/);
+    assert.deepEqual(await calendarIds(), initial);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1360, height: 900 });
+    assert.deepEqual(await calendarIds(), initial);
+    await opener.click();
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    assert.equal((await calendarIds()).length, initial.length + 1);
+    await nav(page, "Dashboard").click();
+    assert.match(await page.locator(".dashboard-today").innerText(), /6 PM ET[\s\S]*Photography outing/);
+    assert.doesNotMatch(await page.locator(".dashboard-week").innerText(), /Photography outing/);
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await page.screenshot({ animations: "disabled", path: fileURLToPath(new URL("campusos-dashboard.png", results)) });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileFits = await page.evaluate(() => {
+      const today = document.querySelector(".dashboard-today").getBoundingClientRect();
+      const updates = document.querySelector(".attention-panel").getBoundingClientRect();
+      return document.documentElement.scrollWidth <= innerWidth + 1 && updates.top >= today.bottom;
+    });
+    assert.equal(mobileFits, true);
+    await page.screenshot({ animations: "disabled", path: fileURLToPath(new URL("campusos-dashboard-mobile.png", results)) });
+  } finally { await page.close(); }
+});

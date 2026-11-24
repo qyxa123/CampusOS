@@ -6,12 +6,13 @@ import { calendarEntries, wallTimeToUTC } from "../lib/calendar.ts";
 import type { CalendarEntry } from "../lib/calendar.ts";
 import { MAX_GRADE_CSV_CHARS } from "../lib/grade-import.ts";
 import { calculateGrade } from "../lib/grades.ts";
-import { dayKey, daysAway, prettyDay, prettyTime } from "../lib/dates.ts";
+import { CAMPUS_TIMEZONE, dayKey, daysAway, prettyDay, prettyTime } from "../lib/dates.ts";
 import { evaluateImportance, importantItems, isOverdue, rawForItem } from "../lib/importance.ts";
 import { SIMULATION_SCENARIOS } from "../lib/reconciliation.ts";
 import { safeUrl } from "../lib/validation.ts";
 import { changeBlocked, isCurrentNotice, noticePublication } from "../lib/notice-changes.ts";
 import { isAcademic, plannerEntries } from "../lib/planner.ts";
+import type { PlannerEntry } from "../lib/planner.ts";
 import { rankItems } from "../lib/ranking.ts";
 import { citedOriginal, fieldEvidencePanel } from "./field-evidence.ts";
 
@@ -38,9 +39,6 @@ export function remaining(item: CampusItem, now: Date): string {
 function tile(item: CampusItem, s: UIState): string {
   return `<article class="panel compact-item">${badges(item)}${action("detail", `<h3>${esc(item.title)}</h3>`, "card-title", `data-id="${esc(item.id)}"`)}<p>${esc(item.summary)}</p><div class="compact-meta">${icon("calendar", 14)} ${item.deadline ? "Due " : ""}${prettyDay(item.deadline || item.date, s.now)}${(item.deadline ? item.deadlineTime : item.time) ? ` · ${prettyTime(item.deadline ? item.deadlineTime : item.time)} ET` : ""}</div>${item.academicType ? `<div class="academic-fact"><strong>${esc(remaining(item, s.now))}</strong><span>Scope: ${esc(item.scope || "Not provided in the source")}</span></div>` : ""}<div class="compact-source">${icon("file", 13)} ${esc(item.sourceName)}</div></article>`;
 }
-function section(title: string, intro: string, content: string, view: string): string {
-  return `<section class="dashboard-section"><div class="section-title"><div><h2>${title}</h2>${intro ? `<p>${intro}</p>` : ""}</div>${action("navigate", `View all ${icon("arrow", 15)}`, "text-button", `data-view="${view}"`)}</div>${content}</section>`;
-}
 function empty(text: string): string { return `<div class="panel module-empty">${icon("compass", 24)}<p>${text}</p></div>`; }
 function scheduleLabel(item: CampusItem, now: Date): string {
   if (item.eventStatus === "cancelled") return "Cancelled";
@@ -53,19 +51,23 @@ function importantPanel(s: UIState): string {
   const rows = importantItems(s.data.items.filter(item => !s.hideExamples || item.mode !== "example"), s.data.rawMessages, s.now);
   const raws = s.data.rawMessages.filter(r => r.attention === "open" && (!s.hideExamples || !r.example) && (!r.snoozedUntil || Date.parse(r.snoozedUntil) <= s.now.getTime())
     && !r.itemIds.length && evaluateImportance(r).important);
-  const changes = rows.slice(0, 8).map(({ item, importance }) => {
+  const changes = rows.slice(0, 4).map(({ item, importance }) => {
     const old = item.pendingChange && s.data.items.find(candidate => isCurrentNotice(candidate) && item.relatedItemIds?.includes(candidate.id));
     const label = item.pendingChange ? "Review change" : "View notice";
     const updated = !item.pendingChange && (item.eventStatus === "rescheduled" || item.eventStatus === "cancelled");
+    const status = item.pendingChange ? "Change to review" : importance.overdue ? "Overdue" : updated ? item.eventStatus : null;
+    const context = [status, item.course, item.section ? `Section ${item.section}` : "", item.mode === "example" ? "Example" : ""].filter(Boolean).join(" · ");
+    const summary = old ? `Current ${scheduleLabel(old, s.now)} → Proposed ${scheduleLabel(item, s.now)}`
+      : updated ? `Current ${scheduleLabel(item, s.now)}` : `${item.deadline ? "Due " : ""}${scheduleLabel(item, s.now)}`;
     return `<article class="attention-row ${importance.overdue ? "overdue" : ""}">
-      <span class="attention-marker">${icon(importance.overdue ? "clock" : "flag", 18)}</span><div>${badges(item)}
+      <span class="attention-marker">${icon(importance.overdue ? "clock" : "flag", 18)}</span><div>${context ? `<small class="dashboard-update-context">${esc(context)}</small>` : ""}
       ${action("detail", `<h3>${esc(item.title)}</h3>`, "card-title", `data-id="${esc(item.id)}"`)}
-      <p>${old ? `Current ${esc(scheduleLabel(old, s.now))} → Proposed ${esc(scheduleLabel(item, s.now))}` : updated ? `Current ${esc(scheduleLabel(item, s.now))}` : esc(importance.reasons[0])}</p>
+      <p>${esc(summary)}</p>
       ${item.pendingChange || updated ? `<small>${esc(item.sourceName)}${item.location ? ` · ${esc(item.location)}` : " · Location needs review"}</small>` : ""}</div>
-      <div class="attention-actions">${action("detail", label, "text-button", `data-id="${esc(item.id)}" aria-label="${label} for ${esc(item.title)}"`)}</div></article>`;
+      ${item.pendingChange ? `<div class="attention-actions">${action("detail", label, "text-button", `data-id="${esc(item.id)}" aria-label="${label} for ${esc(item.title)}"`)}</div>` : ""}</article>`;
   }).join("");
-  const originals = raws.slice(0, 4).map(raw => `<article class="attention-row"><span class="attention-marker">${icon("file", 18)}</span><div>
-    <span class="warning-badge">Original saved · ${esc(raw.status.replaceAll("_", " "))}</span>
+  const originals = raws.slice(0, 2).map(raw => `<article class="attention-row"><span class="attention-marker">${icon("file", 18)}</span><div>
+    <span class="warning-badge">Original saved · ${esc(raw.status.replaceAll("_", " "))}${raw.example ? " · Example" : ""}</span>
     ${action("raw", `<h3>${esc(raw.originalText.split("\n")[0].slice(0, 110))}</h3>`, "card-title", `data-id="${esc(raw.id)}"`)}
     <p>${esc(evaluateImportance(raw).reasons[0])}</p></div></article>`).join("");
   return `<section class="attention-panel" aria-labelledby="attention-title"><div class="section-title"><h2 id="attention-title">Important updates</h2>
@@ -73,27 +75,49 @@ function importantPanel(s: UIState): string {
     ${!changes && !originals ? '<p class="attention-clear">No important updates need attention.</p>' : ""}</div></section>`;
 }
 
+function dashboardAgenda(entries: PlannerEntry[], now: Date, showDate = false): string {
+  return entries.map(entry => {
+    const due = entry.itemId && entry.id.endsWith(":deadline");
+    const time = entry.time ? `${prettyTime(entry.time)} ET` : "Date only";
+    const context = [(entry.course || entry.location || "").replace(/ · example$/i, ""), entry.example ? "Example" : ""].filter(Boolean).join(" · ");
+    return action(entry.itemId ? "detail" : "edit-personal",
+      `<span class="dashboard-agenda-when">${showDate ? `<strong>${esc(prettyDay(entry.date, now))}</strong>` : ""}<small>${due ? "Due " : ""}${esc(time)}</small></span>
+      <span class="dashboard-agenda-name"><b>${esc(entry.title)}</b>${context ? `<small>${esc(context)}</small>` : ""}</span>${icon("chevron", 15)}`,
+      "dashboard-agenda-row", `data-id="${esc(entry.itemId || entry.eventId)}"`);
+  }).join("");
+}
+
 export function dashboard(s: UIState): string {
-  const items = phaseItems(s);
-  const upcoming = plannerEntries(s.data, dayKey(s.now), 7, s.hideExamples).slice(0, 7);
-  const academics = items.filter(i => isAcademic(i) && !i.completed && (i.deadline || i.date || "9999") >= dayKey(s.now))
-    .sort((a, b) => (a.deadline || a.date || "9999").localeCompare(b.deadline || b.date || "9999"));
-  const courses = [...new Map(academics.slice().reverse().map(item => [item.course || "", item])).values()].reverse().slice(0, 4);
-  const eligible = items.filter(item => !isAcademic(item) && item.eventStatus !== "cancelled" && !s.data.dismissed.includes(item.id));
-  const recommended = rankItems(eligible, s.data.preferences, s.now, s.data.feedback);
-  const activities = recommended.filter(({ item }) => item.date).slice(0, 3);
-  const news = recommended.filter(({ item }) => !item.date).slice(0, 3);
-  const agenda = upcoming.map(entry => action(entry.itemId ? "detail" : "edit-personal",
-    `<span class="agenda-date">${esc(prettyDay(entry.date, s.now))}</span><span><b>${esc(entry.title)}</b><small>${entry.time ? esc(prettyTime(entry.time)) : "Date only"}${entry.example ? " · Example" : ""}</small></span>${icon("chevron", 16)}`,
-    "agenda-row", `data-id="${esc(entry.itemId || entry.eventId)}"`)).join("");
-  const cards = (rows: typeof recommended, emptyText: string) => rows.length
-    ? `<div class="module-cards">${rows.map(({ item, reason }) => `<div>${tile(item, s)}<p class="dashboard-reason">${esc(reason)}</p></div>`).join("")}</div>`
-    : empty(emptyText);
-  return `${importantPanel(s)}
-    ${section("This week", "", agenda ? `<div class="agenda-list">${agenda}</div>` : empty("No plans in the next seven days."), "calendar")}
-    ${section("Academics", "Next coursework by course", courses.length ? `<div class="module-cards">${courses.map(i => tile(i, s)).join("")}</div>` : empty("No upcoming coursework."), "academics")}
-    ${section("Clubs & activities", "", cards(activities, "No upcoming activities."), "activities")}
-    ${section("Campus updates & opportunities", "", cards(news, "No campus updates."), "updates")}`;
+  const start = dayKey(s.now);
+  const week = plannerEntries(s.data, start, 7, s.hideExamples);
+  const today = week.filter(entry => entry.date === start);
+  const upcoming = week.filter(entry => entry.date > start);
+  const date = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: CAMPUS_TIMEZONE }).format(s.now);
+  const candidates = s.data.items.filter(item => isCurrentNotice(item) && !isAcademic(item) && item.eventStatus !== "cancelled"
+    && (!s.hideExamples || item.mode !== "example") && !s.data.dismissed.includes(item.id)
+    && !s.data.planner.skippedIds.includes(item.id) && !s.data.planner.activityIds.includes(item.id));
+  const recommended = rankItems(candidates, s.data.preferences, s.now, s.data.feedback);
+  const suggestions = (kind: "activities" | "updates", title: string, rows: typeof recommended) =>
+    `<section class="panel dashboard-suggestions"><div class="dashboard-panel-header"><h2>${title}</h2>
+      ${action("navigate", "View all", "text-button", `data-view="${kind}" aria-label="View all ${title.toLowerCase()}"`)}</div>
+      ${rows.length ? rows.slice(0, 2).map(({ item, reason }) => action("detail",
+        `<span><b>${esc(item.title)}</b><small>${item.date ? `${esc(prettyDay(item.date, s.now))} · ` : ""}${esc(reason)}${item.mode === "example" ? " · Example" : ""}</small></span>${icon("chevron", 15)}`,
+        "dashboard-suggestion-row", `data-id="${esc(item.id)}"`)).join("") : `<p class="dashboard-empty">No ${title.toLowerCase()} to show.</p>`}</section>`;
+  return `<div class="dashboard-overview">
+    <section class="panel dashboard-today" aria-labelledby="dashboard-today-title">
+      <div class="dashboard-panel-header"><div><h2 id="dashboard-today-title">Today</h2><p>${esc(date)}</p></div>
+      ${action("navigate", "Open calendar", "text-button", 'data-view="calendar"')}</div>
+      <div class="dashboard-agenda">${today.length ? dashboardAgenda(today.slice(0, 5), s.now) : '<p class="dashboard-empty">Nothing scheduled for today.</p>'}</div>
+      ${today.length > 5 ? action("show-added-day", `View all ${today.length} plans today`, "text-button", `data-date="${start}"`) : ""}
+    </section>${importantPanel(s)}
+  <section class="panel dashboard-week" aria-labelledby="dashboard-week-title">
+    <div class="dashboard-panel-header"><h2 id="dashboard-week-title">Coming up this week</h2>${action("navigate", "View calendar", "text-button", 'data-view="calendar"')}</div>
+    <div class="dashboard-agenda">${upcoming.length ? dashboardAgenda(upcoming.slice(0, 6), s.now, true) : '<p class="dashboard-empty">Nothing else on the calendar in the next six days.</p>'}</div>
+  </section></div>
+  ${!s.data.preferences.setup?.complete && !s.sampleMode ? `<div class="panel dashboard-setup-link"><span>Tell Compass what you want from college life.</span>
+    ${action("navigate", "Set up preferences", "button secondary", 'data-view="preferences"')}</div>` : ""}
+  <div class="dashboard-discover-grid">${suggestions("activities", "Campus activities", recommended.filter(({ item }) => item.date))}
+    ${suggestions("updates", "Campus updates", recommended.filter(({ item }) => !item.date))}</div>`;
 }
 export function visibleCalendarEntries(s: UIState): CalendarEntry[] {
   const type = s.calendarType || "all";

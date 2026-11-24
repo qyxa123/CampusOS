@@ -58,10 +58,10 @@ export function coursework(s: UIState, full = false): string {
 
 // Keep reviewed activities in the overview, so adding one never shifts the grid.
 export function activityInventory(s: UIState): CampusItem[] {
-  return rankItems(s.data.items.filter(i => isCurrentNotice(i) && !isAcademic(i) && i.date && !i.completed && i.eventStatus !== "cancelled" && !isExpired(i, s.now) && !s.data.dismissed.includes(i.id) && (!s.hideExamples || i.mode !== "example")), s.data.preferences, s.now).map(r => r.item);
+  return rankItems(s.data.items.filter(i => isCurrentNotice(i) && !isAcademic(i) && i.date && !i.completed && i.eventStatus !== "cancelled" && !isExpired(i, s.now) && !s.data.planner.skippedIds.includes(i.id) && !s.data.dismissed.includes(i.id) && (!s.hideExamples || i.mode !== "example")), s.data.preferences, s.now).map(r => r.item);
 }
 export function activityQueue(s: UIState): CampusItem[] {
-  return activityInventory(s).filter(i => !s.data.planner.activityIds.includes(i.id) && !s.data.planner.skippedIds.includes(i.id));
+  return activityInventory(s).filter(i => !s.data.planner.activityIds.includes(i.id));
 }
 export function focusedActivity(s: UIState): CampusItem | undefined {
   return activityInventory(s).find(i => i.id === s.activityId) || activityQueue(s)[0] || activityInventory(s)[0];
@@ -82,17 +82,17 @@ function clubTone(i: CampusItem): string {
   return ["club-violet", "club-blue", "club-teal"][hash % 3];
 }
 function activityCard(s: UIState, i: CampusItem, compact: boolean): string {
-  const added = s.data.planner.activityIds.includes(i.id); const skipped = s.data.planner.skippedIds.includes(i.id);
+  const added = s.data.planner.activityIds.includes(i.id);
   const source = i.sourceName.replace(/ · example$/, "");
   const duration = i.time ? `${prettyTime(i.time)}${i.endTime ? `–${prettyTime(i.endTime)}` : ""}` : "Time not provided";
-  const controls = added ? `<span class="activity-added">${icon("check", 16)} Added to calendar</span>` : `${action("skip-activity", skipped ? "Skip again" : "Not now", "button secondary", `data-id="${esc(i.id)}"`)}${action("add-activity", `${icon("plus", 16)}<span>Add${compact ? "" : " to calendar"}</span>`, "button primary", `data-id="${esc(i.id)}" aria-label="Add ${esc(i.title)} to calendar"`)}`;
+  const controls = added ? `<span class="activity-added">${icon("check", 16)} Added to calendar</span>` : `${action("skip-activity", "Not now", "button secondary", `data-id="${esc(i.id)}"`)}${action("add-activity", `${icon("plus", 16)}<span>Add${compact ? "" : " to calendar"}</span>`, "button primary", `data-id="${esc(i.id)}" aria-label="Add ${esc(i.title)} to calendar"`)}`;
   const cover = `${activityPhoto(i)}<span class="club-badge ${clubTone(i)}">${esc(source)}</span>${i.mode === "example" ? '<span class="photo-example">Example</span>' : ""}${added ? `<span class="cover-added" aria-label="Added">${icon("check", 16)}</span>` : ""}`;
-  return `<article class="activity-card ${added ? "is-added" : ""}" data-activity-id="${esc(i.id)}" title="${i.mode === "example" ? "Example activity · illustrative photo" : "Activity"}">${compact ? action("activity-focus", cover, "activity-cover", `data-id="${esc(i.id)}" aria-label="Expand ${esc(i.title)}"`) : `<div class="activity-cover">${cover}</div>`}<div class="activity-content"><div class="activity-title-row">${action(compact ? "activity-focus" : "detail", `<h3>${esc(i.title)}</h3>`, "activity-title", `data-id="${esc(i.id)}"`)}${action("detail", `Original ${icon("external", 13)}`, "text-button activity-original", `data-id="${esc(i.id)}" aria-label="Read original notice for ${esc(i.title)}"`)}</div><p class="activity-summary">${esc(i.summary)}</p><div class="activity-metadata">${icon("calendar", 15)}<span>${esc(dateLabel(i.date!, { weekday: "short", month: "short", day: "numeric" }))} · ${esc(duration)}</span></div>${!compact && i.location ? `<div class="activity-location">${icon("pin", 15)}${esc(i.location)}</div>` : ""}<div class="activity-card-footer"><span class="activity-review-status">${skipped && !added ? "Skipped" : ""}</span><div class="activity-actions">${controls}</div></div></div></article>`;
+  return `<article class="activity-card ${added ? "is-added" : ""}" data-activity-id="${esc(i.id)}" title="${i.mode === "example" ? "Example activity · illustrative photo" : "Activity"}">${compact ? action("activity-focus", cover, "activity-cover", `data-id="${esc(i.id)}" aria-label="Expand ${esc(i.title)}"`) : `<div class="activity-cover">${cover}</div>`}<div class="activity-content"><div class="activity-title-row">${action(compact ? "activity-focus" : "detail", `<h3>${esc(i.title)}</h3>`, "activity-title", `data-id="${esc(i.id)}"`)}${action("detail", `Original ${icon("external", 13)}`, "text-button activity-original", `data-id="${esc(i.id)}" aria-label="Read original notice for ${esc(i.title)}"`)}</div><p class="activity-summary">${esc(i.summary)}</p><div class="activity-metadata">${icon("calendar", 15)}<span>${esc(dateLabel(i.date!, { weekday: "short", month: "short", day: "numeric" }))} · ${esc(duration)}</span></div>${!compact && i.location ? `<div class="activity-location">${icon("pin", 15)}${esc(i.location)}</div>` : ""}<div class="activity-card-footer"><div class="activity-actions">${controls}</div></div></div></article>`;
 }
 export function activityDeck(s: UIState): string {
   const items = activityInventory(s); const focused = focusedActivity(s); const grid = s.data.planner.activityMode === "grid";
   const index = focused ? items.findIndex(i => i.id === focused.id) : -1;
-  return `<section class="activities-section activity-${grid ? "grid" : "focus"}" aria-label="Activities"><div class="activity-toolbar"><div class="activity-pagination">${!grid && focused ? `${action("activity-step", icon("chevron", 18), "icon-button previous", `data-step="-1" aria-label="Previous activity" ${index === 0 ? "disabled" : ""}`)}<span class="activity-page-count" aria-live="polite">${index + 1}<span> / ${items.length}</span></span>${action("activity-step", icon("chevron", 18), "icon-button", `data-step="1" aria-label="Next activity" ${index === items.length - 1 ? "disabled" : ""}`)}` : `<span class="activity-grid-count">${items.length} activities</span>`}</div><div class="activity-view-controls">${action("navigate", icon("sliders", 19), "icon-button activity-preferences", 'data-view="preferences" aria-label="Activity preferences" title="Preferences"')}<div class="activity-mode-switch" role="group" aria-label="Activity view">${action("activity-mode", `${icon("focus", 17)}<span>Focus</span>`, `mode-button ${!grid ? "active" : ""}`, `data-mode="focus" aria-pressed="${!grid}" aria-label="Show one activity per page"`)}${action("activity-mode", `${icon("grid", 17)}<span>Grid</span>`, `mode-button ${grid ? "active" : ""}`, `data-mode="grid" aria-pressed="${grid}" aria-label="Minimize to six-card overview"`)}</div></div></div>${items.length ? grid ? `<div class="activity-grid-list">${items.map(i => activityCard(s, i, true)).join("")}</div>` : `<div class="activity-focus-stage">${activityCard(s, focused!, false)}</div>` : `<div class="panel activity-empty"><p>No upcoming activities.</p>${action("import", "Import an activity", "button primary")}</div>`}</section>`;
+  return `<section class="activities-section activity-${grid ? "grid" : "focus"}" aria-label="Activities"><div class="activity-toolbar"><div class="activity-pagination">${!grid && focused ? `${action("activity-step", icon("chevron", 18), "icon-button previous", `data-step="-1" aria-label="Previous activity" ${index === 0 ? "disabled" : ""}`)}<span class="activity-page-count" aria-live="polite">${index + 1}<span> / ${items.length}</span></span>${action("activity-step", icon("chevron", 18), "icon-button", `data-step="1" aria-label="Next activity" ${index === items.length - 1 ? "disabled" : ""}`)}` : `<span class="activity-grid-count">${items.length} activities</span>`}</div><div class="activity-view-controls">${s.data.planner.skippedIds.length ? action("reset-skipped", "Show skipped", "text-button") : ""}${action("navigate", icon("sliders", 19), "icon-button activity-preferences", 'data-view="preferences" aria-label="Activity preferences" title="Preferences"')}<div class="activity-mode-switch" role="group" aria-label="Activity view">${action("activity-mode", `${icon("focus", 17)}<span>Focus</span>`, `mode-button ${!grid ? "active" : ""}`, `data-mode="focus" aria-pressed="${!grid}" aria-label="Show one activity per page"`)}${action("activity-mode", `${icon("grid", 17)}<span>Grid</span>`, `mode-button ${grid ? "active" : ""}`, `data-mode="grid" aria-pressed="${grid}" aria-label="Minimize to six-card overview"`)}</div></div></div>${items.length ? grid ? `<div class="activity-grid-list">${items.map(i => activityCard(s, i, true)).join("")}</div>` : `<div class="activity-focus-stage">${activityCard(s, focused!, false)}</div>` : `<div class="panel activity-empty"><p>No upcoming activities.</p>${action("import", "Import an activity", "button primary")}</div>`}</section>`;
 }
 
 const repeatLabel = (e: PersonalEvent) => e.repeat === "weekly" ? `Every ${e.weekdays.map(d => dayNames[d]).join(" & ")}` : e.date;
@@ -154,6 +154,27 @@ export function assistant(s: UIState): string {
 
 export function plannerModal(s: UIState): string | null {
   const m = s.modal;
+  if (m?.type === "activity-preview") {
+    const item = s.data.items.find(candidate => candidate.id === m.id);
+    if (!item?.date) return '<h2 id="dialog-title">Activity unavailable</h2>';
+    const day = dateLabel(item.date, { weekday: "long", month: "long", day: "numeric" });
+    const end = item.endDate && item.endDate !== item.date ? dateLabel(item.endDate, { month: "short", day: "numeric" }) + " " : "";
+    const clock = item.time ? `${prettyTime(item.time)}${item.endTime ? ` – ${end}${prettyTime(item.endTime)}` : ""} ET`
+      : item.fieldEvidence?.some(evidence => evidence.field === "time" && evidence.value === null) ? "Time needs review" : "Time not provided";
+    return `<p class="setup-step">Review before adding</p><h2 id="dialog-title">${esc(item.title)}</h2>
+      <p class="detail-summary">${esc(item.summary)} ${example(item.mode === "example")}</p>
+      <dl class="activity-preview-details">
+        <div><dt>When</dt><dd>${esc(day)} · ${esc(clock)}</dd></div>
+        <div><dt>Where</dt><dd>${esc(item.location || "Location not provided")}</dd></div>
+        <div><dt>Source</dt><dd>${esc(item.sourceName)}</dd></div>
+        ${item.price ? `<div><dt>Cost</dt><dd>${esc(item.price)}</dd></div>` : ""}
+        ${item.conditions ? `<div><dt>Requirements</dt><dd>${esc(item.conditions)}</dd></div>` : ""}
+      </dl>
+      ${safeUrl(item.registrationUrl) ? '<p class="module-note">The original includes a separate registration link.</p>' : ""}
+      <details class="activity-preview-original"><summary>Original notice</summary><pre class="original-text">${esc(item.originalText)}</pre></details>
+      <div class="dialog-actions">${action("skip-activity", "Not now", "button secondary", `data-id="${esc(item.id)}"`)}
+      ${action("confirm-add-activity", "Add", "button primary", `data-id="${esc(item.id)}"`)}</div>`;
+  }
   if (m?.type === "schedule-conflict") {
     const i = s.data.items.find(i => i.id === m.id); if (!i?.date) return null;
     const conflicts = activityConflicts(s.data, i); const replaceable = conflicts.length > 0 && conflicts.every(c => c.replaceable);

@@ -550,6 +550,45 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .grade-import-preview{display:grid;gap:8px;list-style:none;padding:0;margin:12px 0}
 .grade-import-preview li{display:grid;gap:3px;background:#f2f6fc;border-radius:7px;padding:9px 12px}
 .grade-import-preview span{font-size:12px;color:#52647d}
+
+.dashboard-overview,.dashboard-discover-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;margin-bottom:16px;align-items:start}
+.dashboard-overview{grid-template-areas:"today updates" "week updates";grid-template-rows:auto 1fr}
+.dashboard-today{grid-area:today}
+.dashboard-week{grid-area:week}
+.dashboard-overview .attention-panel{grid-area:updates;min-width:0;margin:0;padding:19px;background:#fff;border:1px solid #dce5f1;border-radius:14px}
+.dashboard-overview .attention-panel>.section-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.dashboard-overview .attention-panel h2{margin:0;color:#0b2b4d;font-size:18px;font-weight:650}
+.dashboard-overview .attention-row{display:grid;grid-template-columns:27px minmax(0,1fr);align-items:start;gap:8px 10px;padding:10px 0;border-top:1px solid #e0e8f3}
+.dashboard-overview .attention-marker{display:grid;place-items:center;width:27px;height:27px;border-radius:7px;background:#edf3fc;color:#284f7d}
+.dashboard-overview .attention-row.overdue .attention-marker{background:#fff1df;color:#854403}
+.dashboard-overview .attention-row h3{font-size:14px;font-weight:650;line-height:1.35;color:#123354}
+.dashboard-overview .attention-row p,.dashboard-overview .attention-clear{margin-top:4px;color:#52647d;font-size:12px;line-height:1.45}
+.dashboard-overview .attention-row .attention-actions{grid-column:2}
+.dashboard-overview .attention-row small:not(.dashboard-update-context){display:block;margin-top:3px;color:#52647d;font-size:11px}
+.dashboard-today,.dashboard-week,.dashboard-suggestions,.dashboard-setup-link{padding:19px;min-width:0}
+.dashboard-setup-link{margin-bottom:16px}
+.dashboard-panel-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:9px}
+.dashboard-panel-header h2{font-size:18px;font-weight:650;color:#0b2b4d;margin:0}
+.dashboard-panel-header p,.dashboard-empty{font-size:13px;color:#52647d;line-height:1.55;margin:4px 0}
+.dashboard-agenda-when,.dashboard-agenda-name,.dashboard-suggestion-row>span{display:grid;gap:4px;min-width:0}
+.dashboard-agenda-when{color:#375576}
+.dashboard-agenda-row,.dashboard-suggestion-row{display:grid;grid-template-columns:104px minmax(0,1fr) auto;width:100%;text-align:left;align-items:center;gap:10px;padding:11px 2px;border-bottom:1px solid #e0e8f3;font-size:13px;color:#123354;overflow-wrap:anywhere}
+.dashboard-suggestion-row{grid-template-columns:minmax(0,1fr) auto}
+.dashboard-agenda-row:last-child,.dashboard-suggestion-row:last-child{border-bottom:0}
+.dashboard-agenda-row:hover,.dashboard-suggestion-row:hover{background:#f3f7fc}
+.dashboard-agenda-name small,.dashboard-suggestion-row small{font-size:11px;color:#52647d}
+.dashboard-update-context{display:block;font-size:11px;color:#536681;margin-bottom:4px;text-transform:capitalize}
+.dashboard-setup-link{display:flex;justify-content:space-between;gap:12px;align-items:center;color:#334c68;font-size:13px}
+@media(max-width:760px){.dashboard-overview,.dashboard-discover-grid{grid-template-columns:1fr}.dashboard-overview{grid-template-areas:"today" "updates" "week";grid-template-rows:auto}}
+@media(max-width:420px){.dashboard-agenda-row{grid-template-columns:80px minmax(0,1fr) auto}.dashboard-setup-link{align-items:flex-start;flex-direction:column}}
+
+.psu-layout .activity-card-footer{justify-content:flex-end}
+.psu-layout .activity-view-controls>.text-button{white-space:nowrap}
+.activity-preview-details{display:grid;gap:8px;margin:15px 0;border-top:1px solid #dce6f3;padding-top:12px}
+.activity-preview-details>div{display:grid;grid-template-columns:86px minmax(0,1fr);align-items:baseline;gap:8px;padding:8px 11px;border-radius:6px;background:#f2f6fc}
+.activity-preview-details dt{font-size:12px;font-weight:650;color:#536681}
+.activity-preview-details dd{font-size:14px;color:#153a61;overflow-wrap:anywhere}
+.activity-preview-original summary{cursor:pointer;font-size:13px;font-weight:600;margin:12px 0 8px}
 </style></head><body><div id="app"><div class="boot">Finding your campus compass…</div></div><script>"use strict";
 const __campusModules = Object.create(null);
 __campusModules["src/lib/dates.ts"] = (() => {
@@ -2717,12 +2756,13 @@ const {  calendarEntries, wallTimeToUTC  } = __campusModules["src/lib/calendar.t
                                                         
 const {  MAX_GRADE_CSV_CHARS  } = __campusModules["src/lib/grade-import.ts"];
 const {  calculateGrade  } = __campusModules["src/lib/grades.ts"];
-const {  dayKey, daysAway, prettyDay, prettyTime  } = __campusModules["src/lib/dates.ts"];
+const {  CAMPUS_TIMEZONE, dayKey, daysAway, prettyDay, prettyTime  } = __campusModules["src/lib/dates.ts"];
 const {  evaluateImportance, importantItems, isOverdue, rawForItem  } = __campusModules["src/lib/importance.ts"];
 const {  SIMULATION_SCENARIOS  } = __campusModules["src/lib/reconciliation.ts"];
 const {  safeUrl  } = __campusModules["src/lib/validation.ts"];
 const {  changeBlocked, isCurrentNotice, noticePublication  } = __campusModules["src/lib/notice-changes.ts"];
 const {  isAcademic, plannerEntries  } = __campusModules["src/lib/planner.ts"];
+                                                      
 const {  rankItems  } = __campusModules["src/lib/ranking.ts"];
 const {  citedOriginal, fieldEvidencePanel  } = __campusModules["src/client/field-evidence.ts"];
 
@@ -2749,9 +2789,6 @@ function remaining(item            , now      )         {
 function tile(item            , s         )         {
   return `<article class="panel compact-item">${badges(item)}${action("detail", `<h3>${esc(item.title)}</h3>`, "card-title", `data-id="${esc(item.id)}"`)}<p>${esc(item.summary)}</p><div class="compact-meta">${icon("calendar", 14)} ${item.deadline ? "Due " : ""}${prettyDay(item.deadline || item.date, s.now)}${(item.deadline ? item.deadlineTime : item.time) ? ` · ${prettyTime(item.deadline ? item.deadlineTime : item.time)} ET` : ""}</div>${item.academicType ? `<div class="academic-fact"><strong>${esc(remaining(item, s.now))}</strong><span>Scope: ${esc(item.scope || "Not provided in the source")}</span></div>` : ""}<div class="compact-source">${icon("file", 13)} ${esc(item.sourceName)}</div></article>`;
 }
-function section(title        , intro        , content        , view        )         {
-  return `<section class="dashboard-section"><div class="section-title"><div><h2>${title}</h2>${intro ? `<p>${intro}</p>` : ""}</div>${action("navigate", `View all ${icon("arrow", 15)}`, "text-button", `data-view="${view}"`)}</div>${content}</section>`;
-}
 function empty(text        )         { return `<div class="panel module-empty">${icon("compass", 24)}<p>${text}</p></div>`; }
 function scheduleLabel(item            , now      )         {
   if (item.eventStatus === "cancelled") return "Cancelled";
@@ -2764,19 +2801,23 @@ function importantPanel(s         )         {
   const rows = importantItems(s.data.items.filter(item => !s.hideExamples || item.mode !== "example"), s.data.rawMessages, s.now);
   const raws = s.data.rawMessages.filter(r => r.attention === "open" && (!s.hideExamples || !r.example) && (!r.snoozedUntil || Date.parse(r.snoozedUntil) <= s.now.getTime())
     && !r.itemIds.length && evaluateImportance(r).important);
-  const changes = rows.slice(0, 8).map(({ item, importance }) => {
+  const changes = rows.slice(0, 4).map(({ item, importance }) => {
     const old = item.pendingChange && s.data.items.find(candidate => isCurrentNotice(candidate) && item.relatedItemIds?.includes(candidate.id));
     const label = item.pendingChange ? "Review change" : "View notice";
     const updated = !item.pendingChange && (item.eventStatus === "rescheduled" || item.eventStatus === "cancelled");
+    const status = item.pendingChange ? "Change to review" : importance.overdue ? "Overdue" : updated ? item.eventStatus : null;
+    const context = [status, item.course, item.section ? `Section ${item.section}` : "", item.mode === "example" ? "Example" : ""].filter(Boolean).join(" · ");
+    const summary = old ? `Current ${scheduleLabel(old, s.now)} → Proposed ${scheduleLabel(item, s.now)}`
+      : updated ? `Current ${scheduleLabel(item, s.now)}` : `${item.deadline ? "Due " : ""}${scheduleLabel(item, s.now)}`;
     return `<article class="attention-row ${importance.overdue ? "overdue" : ""}">
-      <span class="attention-marker">${icon(importance.overdue ? "clock" : "flag", 18)}</span><div>${badges(item)}
+      <span class="attention-marker">${icon(importance.overdue ? "clock" : "flag", 18)}</span><div>${context ? `<small class="dashboard-update-context">${esc(context)}</small>` : ""}
       ${action("detail", `<h3>${esc(item.title)}</h3>`, "card-title", `data-id="${esc(item.id)}"`)}
-      <p>${old ? `Current ${esc(scheduleLabel(old, s.now))} → Proposed ${esc(scheduleLabel(item, s.now))}` : updated ? `Current ${esc(scheduleLabel(item, s.now))}` : esc(importance.reasons[0])}</p>
+      <p>${esc(summary)}</p>
       ${item.pendingChange || updated ? `<small>${esc(item.sourceName)}${item.location ? ` · ${esc(item.location)}` : " · Location needs review"}</small>` : ""}</div>
-      <div class="attention-actions">${action("detail", label, "text-button", `data-id="${esc(item.id)}" aria-label="${label} for ${esc(item.title)}"`)}</div></article>`;
+      ${item.pendingChange ? `<div class="attention-actions">${action("detail", label, "text-button", `data-id="${esc(item.id)}" aria-label="${label} for ${esc(item.title)}"`)}</div>` : ""}</article>`;
   }).join("");
-  const originals = raws.slice(0, 4).map(raw => `<article class="attention-row"><span class="attention-marker">${icon("file", 18)}</span><div>
-    <span class="warning-badge">Original saved · ${esc(raw.status.replaceAll("_", " "))}</span>
+  const originals = raws.slice(0, 2).map(raw => `<article class="attention-row"><span class="attention-marker">${icon("file", 18)}</span><div>
+    <span class="warning-badge">Original saved · ${esc(raw.status.replaceAll("_", " "))}${raw.example ? " · Example" : ""}</span>
     ${action("raw", `<h3>${esc(raw.originalText.split("\n")[0].slice(0, 110))}</h3>`, "card-title", `data-id="${esc(raw.id)}"`)}
     <p>${esc(evaluateImportance(raw).reasons[0])}</p></div></article>`).join("");
   return `<section class="attention-panel" aria-labelledby="attention-title"><div class="section-title"><h2 id="attention-title">Important updates</h2>
@@ -2784,27 +2825,49 @@ function importantPanel(s         )         {
     ${!changes && !originals ? '<p class="attention-clear">No important updates need attention.</p>' : ""}</div></section>`;
 }
 
+function dashboardAgenda(entries                , now      , showDate = false)         {
+  return entries.map(entry => {
+    const due = entry.itemId && entry.id.endsWith(":deadline");
+    const time = entry.time ? `${prettyTime(entry.time)} ET` : "Date only";
+    const context = [(entry.course || entry.location || "").replace(/ · example$/i, ""), entry.example ? "Example" : ""].filter(Boolean).join(" · ");
+    return action(entry.itemId ? "detail" : "edit-personal",
+      `<span class="dashboard-agenda-when">${showDate ? `<strong>${esc(prettyDay(entry.date, now))}</strong>` : ""}<small>${due ? "Due " : ""}${esc(time)}</small></span>
+      <span class="dashboard-agenda-name"><b>${esc(entry.title)}</b>${context ? `<small>${esc(context)}</small>` : ""}</span>${icon("chevron", 15)}`,
+      "dashboard-agenda-row", `data-id="${esc(entry.itemId || entry.eventId)}"`);
+  }).join("");
+}
+
 function dashboard(s         )         {
-  const items = phaseItems(s);
-  const upcoming = plannerEntries(s.data, dayKey(s.now), 7, s.hideExamples).slice(0, 7);
-  const academics = items.filter(i => isAcademic(i) && !i.completed && (i.deadline || i.date || "9999") >= dayKey(s.now))
-    .sort((a, b) => (a.deadline || a.date || "9999").localeCompare(b.deadline || b.date || "9999"));
-  const courses = [...new Map(academics.slice().reverse().map(item => [item.course || "", item])).values()].reverse().slice(0, 4);
-  const eligible = items.filter(item => !isAcademic(item) && item.eventStatus !== "cancelled" && !s.data.dismissed.includes(item.id));
-  const recommended = rankItems(eligible, s.data.preferences, s.now, s.data.feedback);
-  const activities = recommended.filter(({ item }) => item.date).slice(0, 3);
-  const news = recommended.filter(({ item }) => !item.date).slice(0, 3);
-  const agenda = upcoming.map(entry => action(entry.itemId ? "detail" : "edit-personal",
-    `<span class="agenda-date">${esc(prettyDay(entry.date, s.now))}</span><span><b>${esc(entry.title)}</b><small>${entry.time ? esc(prettyTime(entry.time)) : "Date only"}${entry.example ? " · Example" : ""}</small></span>${icon("chevron", 16)}`,
-    "agenda-row", `data-id="${esc(entry.itemId || entry.eventId)}"`)).join("");
-  const cards = (rows                    , emptyText        ) => rows.length
-    ? `<div class="module-cards">${rows.map(({ item, reason }) => `<div>${tile(item, s)}<p class="dashboard-reason">${esc(reason)}</p></div>`).join("")}</div>`
-    : empty(emptyText);
-  return `${importantPanel(s)}
-    ${section("This week", "", agenda ? `<div class="agenda-list">${agenda}</div>` : empty("No plans in the next seven days."), "calendar")}
-    ${section("Academics", "Next coursework by course", courses.length ? `<div class="module-cards">${courses.map(i => tile(i, s)).join("")}</div>` : empty("No upcoming coursework."), "academics")}
-    ${section("Clubs & activities", "", cards(activities, "No upcoming activities."), "activities")}
-    ${section("Campus updates & opportunities", "", cards(news, "No campus updates."), "updates")}`;
+  const start = dayKey(s.now);
+  const week = plannerEntries(s.data, start, 7, s.hideExamples);
+  const today = week.filter(entry => entry.date === start);
+  const upcoming = week.filter(entry => entry.date > start);
+  const date = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: CAMPUS_TIMEZONE }).format(s.now);
+  const candidates = s.data.items.filter(item => isCurrentNotice(item) && !isAcademic(item) && item.eventStatus !== "cancelled"
+    && (!s.hideExamples || item.mode !== "example") && !s.data.dismissed.includes(item.id)
+    && !s.data.planner.skippedIds.includes(item.id) && !s.data.planner.activityIds.includes(item.id));
+  const recommended = rankItems(candidates, s.data.preferences, s.now, s.data.feedback);
+  const suggestions = (kind                          , title        , rows                    ) =>
+    `<section class="panel dashboard-suggestions"><div class="dashboard-panel-header"><h2>${title}</h2>
+      ${action("navigate", "View all", "text-button", `data-view="${kind}" aria-label="View all ${title.toLowerCase()}"`)}</div>
+      ${rows.length ? rows.slice(0, 2).map(({ item, reason }) => action("detail",
+        `<span><b>${esc(item.title)}</b><small>${item.date ? `${esc(prettyDay(item.date, s.now))} · ` : ""}${esc(reason)}${item.mode === "example" ? " · Example" : ""}</small></span>${icon("chevron", 15)}`,
+        "dashboard-suggestion-row", `data-id="${esc(item.id)}"`)).join("") : `<p class="dashboard-empty">No ${title.toLowerCase()} to show.</p>`}</section>`;
+  return `<div class="dashboard-overview">
+    <section class="panel dashboard-today" aria-labelledby="dashboard-today-title">
+      <div class="dashboard-panel-header"><div><h2 id="dashboard-today-title">Today</h2><p>${esc(date)}</p></div>
+      ${action("navigate", "Open calendar", "text-button", 'data-view="calendar"')}</div>
+      <div class="dashboard-agenda">${today.length ? dashboardAgenda(today.slice(0, 5), s.now) : '<p class="dashboard-empty">Nothing scheduled for today.</p>'}</div>
+      ${today.length > 5 ? action("show-added-day", `View all ${today.length} plans today`, "text-button", `data-date="${start}"`) : ""}
+    </section>${importantPanel(s)}
+  <section class="panel dashboard-week" aria-labelledby="dashboard-week-title">
+    <div class="dashboard-panel-header"><h2 id="dashboard-week-title">Coming up this week</h2>${action("navigate", "View calendar", "text-button", 'data-view="calendar"')}</div>
+    <div class="dashboard-agenda">${upcoming.length ? dashboardAgenda(upcoming.slice(0, 6), s.now, true) : '<p class="dashboard-empty">Nothing else on the calendar in the next six days.</p>'}</div>
+  </section></div>
+  ${!s.data.preferences.setup?.complete && !s.sampleMode ? `<div class="panel dashboard-setup-link"><span>Tell Compass what you want from college life.</span>
+    ${action("navigate", "Set up preferences", "button secondary", 'data-view="preferences"')}</div>` : ""}
+  <div class="dashboard-discover-grid">${suggestions("activities", "Campus activities", recommended.filter(({ item }) => item.date))}
+    ${suggestions("updates", "Campus updates", recommended.filter(({ item }) => !item.date))}</div>`;
 }
 function visibleCalendarEntries(s         )                  {
   const type = s.calendarType || "all";
@@ -3108,10 +3171,10 @@ function coursework(s         , full = false)         {
 
 // Keep reviewed activities in the overview, so adding one never shifts the grid.
 function activityInventory(s         )               {
-  return rankItems(s.data.items.filter(i => isCurrentNotice(i) && !isAcademic(i) && i.date && !i.completed && i.eventStatus !== "cancelled" && !isExpired(i, s.now) && !s.data.dismissed.includes(i.id) && (!s.hideExamples || i.mode !== "example")), s.data.preferences, s.now).map(r => r.item);
+  return rankItems(s.data.items.filter(i => isCurrentNotice(i) && !isAcademic(i) && i.date && !i.completed && i.eventStatus !== "cancelled" && !isExpired(i, s.now) && !s.data.planner.skippedIds.includes(i.id) && !s.data.dismissed.includes(i.id) && (!s.hideExamples || i.mode !== "example")), s.data.preferences, s.now).map(r => r.item);
 }
 function activityQueue(s         )               {
-  return activityInventory(s).filter(i => !s.data.planner.activityIds.includes(i.id) && !s.data.planner.skippedIds.includes(i.id));
+  return activityInventory(s).filter(i => !s.data.planner.activityIds.includes(i.id));
 }
 function focusedActivity(s         )                         {
   return activityInventory(s).find(i => i.id === s.activityId) || activityQueue(s)[0] || activityInventory(s)[0];
@@ -3132,17 +3195,17 @@ function clubTone(i            )         {
   return ["club-violet", "club-blue", "club-teal"][hash % 3];
 }
 function activityCard(s         , i            , compact         )         {
-  const added = s.data.planner.activityIds.includes(i.id); const skipped = s.data.planner.skippedIds.includes(i.id);
+  const added = s.data.planner.activityIds.includes(i.id);
   const source = i.sourceName.replace(/ · example$/, "");
   const duration = i.time ? `${prettyTime(i.time)}${i.endTime ? `–${prettyTime(i.endTime)}` : ""}` : "Time not provided";
-  const controls = added ? `<span class="activity-added">${icon("check", 16)} Added to calendar</span>` : `${action("skip-activity", skipped ? "Skip again" : "Not now", "button secondary", `data-id="${esc(i.id)}"`)}${action("add-activity", `${icon("plus", 16)}<span>Add${compact ? "" : " to calendar"}</span>`, "button primary", `data-id="${esc(i.id)}" aria-label="Add ${esc(i.title)} to calendar"`)}`;
+  const controls = added ? `<span class="activity-added">${icon("check", 16)} Added to calendar</span>` : `${action("skip-activity", "Not now", "button secondary", `data-id="${esc(i.id)}"`)}${action("add-activity", `${icon("plus", 16)}<span>Add${compact ? "" : " to calendar"}</span>`, "button primary", `data-id="${esc(i.id)}" aria-label="Add ${esc(i.title)} to calendar"`)}`;
   const cover = `${activityPhoto(i)}<span class="club-badge ${clubTone(i)}">${esc(source)}</span>${i.mode === "example" ? '<span class="photo-example">Example</span>' : ""}${added ? `<span class="cover-added" aria-label="Added">${icon("check", 16)}</span>` : ""}`;
-  return `<article class="activity-card ${added ? "is-added" : ""}" data-activity-id="${esc(i.id)}" title="${i.mode === "example" ? "Example activity · illustrative photo" : "Activity"}">${compact ? action("activity-focus", cover, "activity-cover", `data-id="${esc(i.id)}" aria-label="Expand ${esc(i.title)}"`) : `<div class="activity-cover">${cover}</div>`}<div class="activity-content"><div class="activity-title-row">${action(compact ? "activity-focus" : "detail", `<h3>${esc(i.title)}</h3>`, "activity-title", `data-id="${esc(i.id)}"`)}${action("detail", `Original ${icon("external", 13)}`, "text-button activity-original", `data-id="${esc(i.id)}" aria-label="Read original notice for ${esc(i.title)}"`)}</div><p class="activity-summary">${esc(i.summary)}</p><div class="activity-metadata">${icon("calendar", 15)}<span>${esc(dateLabel(i.date , { weekday: "short", month: "short", day: "numeric" }))} · ${esc(duration)}</span></div>${!compact && i.location ? `<div class="activity-location">${icon("pin", 15)}${esc(i.location)}</div>` : ""}<div class="activity-card-footer"><span class="activity-review-status">${skipped && !added ? "Skipped" : ""}</span><div class="activity-actions">${controls}</div></div></div></article>`;
+  return `<article class="activity-card ${added ? "is-added" : ""}" data-activity-id="${esc(i.id)}" title="${i.mode === "example" ? "Example activity · illustrative photo" : "Activity"}">${compact ? action("activity-focus", cover, "activity-cover", `data-id="${esc(i.id)}" aria-label="Expand ${esc(i.title)}"`) : `<div class="activity-cover">${cover}</div>`}<div class="activity-content"><div class="activity-title-row">${action(compact ? "activity-focus" : "detail", `<h3>${esc(i.title)}</h3>`, "activity-title", `data-id="${esc(i.id)}"`)}${action("detail", `Original ${icon("external", 13)}`, "text-button activity-original", `data-id="${esc(i.id)}" aria-label="Read original notice for ${esc(i.title)}"`)}</div><p class="activity-summary">${esc(i.summary)}</p><div class="activity-metadata">${icon("calendar", 15)}<span>${esc(dateLabel(i.date , { weekday: "short", month: "short", day: "numeric" }))} · ${esc(duration)}</span></div>${!compact && i.location ? `<div class="activity-location">${icon("pin", 15)}${esc(i.location)}</div>` : ""}<div class="activity-card-footer"><div class="activity-actions">${controls}</div></div></div></article>`;
 }
 function activityDeck(s         )         {
   const items = activityInventory(s); const focused = focusedActivity(s); const grid = s.data.planner.activityMode === "grid";
   const index = focused ? items.findIndex(i => i.id === focused.id) : -1;
-  return `<section class="activities-section activity-${grid ? "grid" : "focus"}" aria-label="Activities"><div class="activity-toolbar"><div class="activity-pagination">${!grid && focused ? `${action("activity-step", icon("chevron", 18), "icon-button previous", `data-step="-1" aria-label="Previous activity" ${index === 0 ? "disabled" : ""}`)}<span class="activity-page-count" aria-live="polite">${index + 1}<span> / ${items.length}</span></span>${action("activity-step", icon("chevron", 18), "icon-button", `data-step="1" aria-label="Next activity" ${index === items.length - 1 ? "disabled" : ""}`)}` : `<span class="activity-grid-count">${items.length} activities</span>`}</div><div class="activity-view-controls">${action("navigate", icon("sliders", 19), "icon-button activity-preferences", 'data-view="preferences" aria-label="Activity preferences" title="Preferences"')}<div class="activity-mode-switch" role="group" aria-label="Activity view">${action("activity-mode", `${icon("focus", 17)}<span>Focus</span>`, `mode-button ${!grid ? "active" : ""}`, `data-mode="focus" aria-pressed="${!grid}" aria-label="Show one activity per page"`)}${action("activity-mode", `${icon("grid", 17)}<span>Grid</span>`, `mode-button ${grid ? "active" : ""}`, `data-mode="grid" aria-pressed="${grid}" aria-label="Minimize to six-card overview"`)}</div></div></div>${items.length ? grid ? `<div class="activity-grid-list">${items.map(i => activityCard(s, i, true)).join("")}</div>` : `<div class="activity-focus-stage">${activityCard(s, focused , false)}</div>` : `<div class="panel activity-empty"><p>No upcoming activities.</p>${action("import", "Import an activity", "button primary")}</div>`}</section>`;
+  return `<section class="activities-section activity-${grid ? "grid" : "focus"}" aria-label="Activities"><div class="activity-toolbar"><div class="activity-pagination">${!grid && focused ? `${action("activity-step", icon("chevron", 18), "icon-button previous", `data-step="-1" aria-label="Previous activity" ${index === 0 ? "disabled" : ""}`)}<span class="activity-page-count" aria-live="polite">${index + 1}<span> / ${items.length}</span></span>${action("activity-step", icon("chevron", 18), "icon-button", `data-step="1" aria-label="Next activity" ${index === items.length - 1 ? "disabled" : ""}`)}` : `<span class="activity-grid-count">${items.length} activities</span>`}</div><div class="activity-view-controls">${s.data.planner.skippedIds.length ? action("reset-skipped", "Show skipped", "text-button") : ""}${action("navigate", icon("sliders", 19), "icon-button activity-preferences", 'data-view="preferences" aria-label="Activity preferences" title="Preferences"')}<div class="activity-mode-switch" role="group" aria-label="Activity view">${action("activity-mode", `${icon("focus", 17)}<span>Focus</span>`, `mode-button ${!grid ? "active" : ""}`, `data-mode="focus" aria-pressed="${!grid}" aria-label="Show one activity per page"`)}${action("activity-mode", `${icon("grid", 17)}<span>Grid</span>`, `mode-button ${grid ? "active" : ""}`, `data-mode="grid" aria-pressed="${grid}" aria-label="Minimize to six-card overview"`)}</div></div></div>${items.length ? grid ? `<div class="activity-grid-list">${items.map(i => activityCard(s, i, true)).join("")}</div>` : `<div class="activity-focus-stage">${activityCard(s, focused , false)}</div>` : `<div class="panel activity-empty"><p>No upcoming activities.</p>${action("import", "Import an activity", "button primary")}</div>`}</section>`;
 }
 
 const repeatLabel = (e               ) => e.repeat === "weekly" ? `Every ${e.weekdays.map(d => dayNames[d]).join(" & ")}` : e.date;
@@ -3204,6 +3267,27 @@ function assistant(s         )         {
 
 function plannerModal(s         )                {
   const m = s.modal;
+  if (m?.type === "activity-preview") {
+    const item = s.data.items.find(candidate => candidate.id === m.id);
+    if (!item?.date) return '<h2 id="dialog-title">Activity unavailable</h2>';
+    const day = dateLabel(item.date, { weekday: "long", month: "long", day: "numeric" });
+    const end = item.endDate && item.endDate !== item.date ? dateLabel(item.endDate, { month: "short", day: "numeric" }) + " " : "";
+    const clock = item.time ? `${prettyTime(item.time)}${item.endTime ? ` – ${end}${prettyTime(item.endTime)}` : ""} ET`
+      : item.fieldEvidence?.some(evidence => evidence.field === "time" && evidence.value === null) ? "Time needs review" : "Time not provided";
+    return `<p class="setup-step">Review before adding</p><h2 id="dialog-title">${esc(item.title)}</h2>
+      <p class="detail-summary">${esc(item.summary)} ${example(item.mode === "example")}</p>
+      <dl class="activity-preview-details">
+        <div><dt>When</dt><dd>${esc(day)} · ${esc(clock)}</dd></div>
+        <div><dt>Where</dt><dd>${esc(item.location || "Location not provided")}</dd></div>
+        <div><dt>Source</dt><dd>${esc(item.sourceName)}</dd></div>
+        ${item.price ? `<div><dt>Cost</dt><dd>${esc(item.price)}</dd></div>` : ""}
+        ${item.conditions ? `<div><dt>Requirements</dt><dd>${esc(item.conditions)}</dd></div>` : ""}
+      </dl>
+      ${safeUrl(item.registrationUrl) ? '<p class="module-note">The original includes a separate registration link.</p>' : ""}
+      <details class="activity-preview-original"><summary>Original notice</summary><pre class="original-text">${esc(item.originalText)}</pre></details>
+      <div class="dialog-actions">${action("skip-activity", "Not now", "button secondary", `data-id="${esc(item.id)}"`)}
+      ${action("confirm-add-activity", "Add", "button primary", `data-id="${esc(item.id)}"`)}</div>`;
+  }
   if (m?.type === "schedule-conflict") {
     const i = s.data.items.find(i => i.id === m.id); if (!i?.date) return null;
     const conflicts = activityConflicts(s.data, i); const replaceable = conflicts.length > 0 && conflicts.every(c => c.replaceable);
@@ -3530,7 +3614,7 @@ const {  createDemoData  } = __campusModules["src/lib/demo.ts"];
 const {  dayKey, validDay  } = __campusModules["src/lib/dates.ts"];
 const {  AI_EXTRACTION_STATUSES, EVIDENCE_FIELDS, INTERESTS  } = __campusModules["src/lib/types.ts"];
 const {  bindFieldEvidence, evidenceMatches  } = __campusModules["src/lib/evidence.ts"];
-                                                                                                                          
+                                                                                                                                       
 const {  isCalendarText, MAX_CALENDAR_CHARS, MAX_CALENDAR_ITEMS, MAX_NOTICE_CHARS, normalizePreferences, validateImport, validateItem  } = __campusModules["src/lib/validation.ts"];
 const {  extractLocal  } = __campusModules["src/server/connectors/manual.ts"];
 const {  extractCalendarFile  } = __campusModules["src/lib/calendar-import.ts"];
@@ -3732,10 +3816,11 @@ function mountCampusApp(root             , transport                  = serverTr
     scrollChat();
   }
   function stopVoice() { if (recognition) { recognition.onresult = null; recognition.onerror = null; recognition.onend = null; recognition.abort(); recognition = null; } s.listening = false; s.voiceTarget = undefined; }
-  function advanceActivity(id        ) {
-    const all = activityInventory(s); const index = all.findIndex(i => i.id === id);
-    const pending = new Set(activityQueue(s).map(i => i.id));
-    s.activityId = [...all.slice(index + 1), ...all.slice(0, index)].find(i => pending.has(i.id))?.id || all[(index + 1) % all.length]?.id;
+  function advanceActivity(id        , previousOrder = activityInventory(s)) {
+    const index = previousOrder.findIndex(item => item.id === id);
+    const pending = new Set(activityQueue(s).map(item => item.id));
+    const next = [...previousOrder.slice(index + 1), ...previousOrder.slice(0, Math.max(0, index))].find(item => pending.has(item.id));
+    s.activityId = next?.id || activityInventory(s)[0]?.id;
   }
   function animateAddition(item            , from                     ) {
     const destination = root.querySelector('[data-view="calendar"]');
@@ -3747,28 +3832,53 @@ function mountCampusApp(root             , transport                  = serverTr
     root.append(flight); destination.classList.add("calendar-pulse");
     later(() => { flight.remove(); destination.classList.remove("calendar-pulse"); }, 800);
   }
-  function learnConflict(item            , conflicts                    , preferNew         ) {
+  function learnConflict(preferences             , item            , conflicts                    , preferNew         ) {
     for (const other of conflicts) {
       const key = JSON.stringify([item.id, other.id].sort());
-      if (key.length <= 500) rememberPreference(s.data.preferences, key, preferNew ? activityFact(item) : other, preferNew ? other : activityFact(item));
+      if (key.length <= 500) rememberPreference(preferences, key, preferNew ? activityFact(item) : other, preferNew ? other : activityFact(item));
     }
   }
-  function commitActivity(item            , replace                     = [], remember = false) {
-    const id = item.id; const removed = [...new Set(replace.filter(c => c.replaceable && c.itemId).map(c => c.itemId ))];
-    const affected = [id, ...removed]; const skipped = new Set(s.data.planner.skippedIds);
-    const oldReview = item.reviewState; const oldDecisions = s.data.preferences.decisions;
-    s.data.planner.activityIds = [...new Set([...s.data.planner.activityIds.filter(v => !removed.includes(v)), id])];
-    s.data.planner.skippedIds = [...new Set([...s.data.planner.skippedIds, ...removed])].filter(v => v !== id);
-    item.reviewState = "verified";
-    if (remember) learnConflict(item, replace.length ? replace : activityConflicts(s.data, item), true);
-    if (s.data.planner.activityMode !== "grid") advanceActivity(id);
-    persist(); s.modal = item.registrationUrl ? { type: "rsvp", id } : null;
+  function commitActivity(item            , replace                     = [], remember = false)          {
+    const id = item.id;
+    const removed = [...new Set(replace.filter(conflict => conflict.replaceable && conflict.itemId).map(conflict => conflict.itemId ))];
+    const affected = [id, ...removed];
+    const before = s.data;
+    const skipped = new Set(before.planner.skippedIds);
+    const previousOrder = activityInventory(s);
+    const planner = { ...before.planner,
+      activityIds: [...new Set([...before.planner.activityIds.filter(value => !removed.includes(value)), id])],
+      skippedIds: [...new Set([...before.planner.skippedIds, ...removed])].filter(value => value !== id) };
+    const preferences = { ...before.preferences };
+    if (remember) learnConflict(preferences, item, replace.length ? replace : activityConflicts(before, item), true);
+    const items = before.items.map(candidate => candidate.id === id ? { ...candidate, reviewState: "verified"          } : candidate);
+    if (!saveChange({ ...before, planner, preferences, items })) return false;
+    if (s.data.planner.activityMode !== "grid") advanceActivity(id, previousOrder);
+    s.modal = item.registrationUrl ? { type: "rsvp", id } : null;
     toast(removed.length ? "Activity switched" : "Added to calendar", () => {
-      s.data.planner.activityIds = [...new Set([...s.data.planner.activityIds.filter(v => v !== id), ...removed])];
-      s.data.planner.skippedIds = s.data.planner.skippedIds.filter(v => !affected.includes(v));
-      s.data.planner.skippedIds.push(...affected.filter(v => skipped.has(v)));
-      item.reviewState = oldReview; if (remember) { if (oldDecisions) s.data.preferences.decisions = oldDecisions; else delete s.data.preferences.decisions; }
-      s.activityId = id; persist();
+      const restoredPlanner = { ...s.data.planner,
+        activityIds: [...new Set([...s.data.planner.activityIds.filter(value => value !== id), ...removed])],
+        skippedIds: [...s.data.planner.skippedIds.filter(value => !affected.includes(value)), ...affected.filter(value => skipped.has(value))] };
+      const restored = s.data.items.map(candidate => candidate.id === id ? { ...candidate, reviewState: item.reviewState } : candidate);
+      const restoredPreferences = remember ? { ...s.data.preferences, decisions: before.preferences.decisions } : s.data.preferences;
+      if (saveChange({ ...s.data, planner: restoredPlanner, items: restored, preferences: restoredPreferences })) s.activityId = id;
+    });
+    return true;
+  }
+  function skipActivity(item            , conflicts                     , remember = false) {
+    const id = item.id;
+    const before = s.data;
+    if (before.planner.activityIds.includes(id) || before.planner.skippedIds.includes(id)) return;
+    const previousOrder = activityInventory(s);
+    const planner = { ...before.planner, skippedIds: [...before.planner.skippedIds, id] };
+    const preferences = { ...before.preferences };
+    if (conflicts && remember) learnConflict(preferences, item, conflicts, false);
+    if (!saveChange({ ...before, planner, preferences })) return;
+    if (s.data.planner.activityMode !== "grid") advanceActivity(id, previousOrder);
+    s.modal = null;
+    toast(conflicts ? "Kept your current plan" : "Skipped for now", () => {
+      const restoredPlanner = { ...s.data.planner, skippedIds: s.data.planner.skippedIds.filter(value => value !== id) };
+      const restoredPreferences = remember ? { ...s.data.preferences, decisions: before.preferences.decisions } : s.data.preferences;
+      if (saveChange({ ...s.data, planner: restoredPlanner, preferences: restoredPreferences })) s.activityId = id;
     });
   }
   function startVoice(destination                             ) {
@@ -3959,27 +4069,32 @@ function mountCampusApp(root             , transport                  = serverTr
     else if (action === "new-event") { const date = validDay(target.dataset.date) ? target.dataset.date : s.calendarDay || dayKey(s.now); s.modal = { type: "personal", event: newEvent(date), error: "" }; }
     else if (action === "edit-personal") { const found = s.data.planner.events.find(e => e.id === id); if (found) s.modal = { type: "personal", event: { ...found, weekdays: [...found.weekdays] }, error: "" }; }
     else if (action === "remove-personal") { const old = s.data.planner.events.find(e => e.id === id); if (old) { s.data.planner.events = s.data.planner.events.filter(e => e.id !== id); s.modal = null; persist(); toast("A little space, made.", () => { s.data.planner.events.push(old); persist(); }); } }
-    else if (action === "add-activity" && item?.date) {
-      if (item.reviewState === "conflict") { s.modal = { type: "detail", id }; toast("Please resolve the conflicting details before adding this activity."); }
-      else if (!s.data.planner.activityIds.includes(id)) {
-        if (activityConflicts(s.data, item).length) s.modal = { type: "schedule-conflict", id, remember: true };
-        else { addition = { item, from: target.closest(".activity-card")?.querySelector(".activity-cover")?.getBoundingClientRect() }; commitActivity(item); }
+    else if (action === "add-activity" && item?.date && !s.data.planner.activityIds.includes(id)) {
+      const from = target.closest(".activity-card")?.querySelector(".activity-cover")?.getBoundingClientRect();
+      s.modal = { type: "activity-preview", id, from };
+    }
+    else if (action === "confirm-add-activity" && item?.date && s.modal?.type === "activity-preview" && s.modal.id === id) {
+      const from = s.modal.from;
+      if (item.reviewState === "conflict") {
+        s.modal = { type: "detail", id };
+        toast("Resolve the conflicting details before adding this activity.");
+      } else if (!s.data.planner.activityIds.includes(id) && !s.data.planner.skippedIds.includes(id)) {
+        if (activityConflicts(s.data, item).length) s.modal = { type: "schedule-conflict", id, remember: true, from };
+        else if (commitActivity(item)) addition = { item, from };
       }
-    } else if (["conflict-choose", "conflict-keep", "conflict-both", "show-conflict-day"].includes(action || "") && item && s.modal?.type === "schedule-conflict" && s.modal.id === id) {
-      const conflicts = activityConflicts(s.data, item); const remember = s.modal.remember;
+    }
+    else if (["conflict-choose", "conflict-keep", "conflict-both", "show-conflict-day"].includes(action || "") && item && s.modal?.type === "schedule-conflict" && s.modal.id === id) {
+      const conflicts = activityConflicts(s.data, item);
+      const { from, remember } = s.modal;
       if (action === "show-conflict-day" && item.date) showDate(item.date);
-      else if (action === "conflict-keep") {
-        const wasSkipped = s.data.planner.skippedIds.includes(id); const oldDecisions = s.data.preferences.decisions;
-        if (remember) learnConflict(item, conflicts, false);
-        s.data.planner.skippedIds = [...new Set([...s.data.planner.skippedIds, id])];
-        if (s.data.planner.activityMode !== "grid") advanceActivity(id); s.modal = null; persist();
-        toast("Kept your current plan", () => { if (!wasSkipped) s.data.planner.skippedIds = s.data.planner.skippedIds.filter(v => v !== id); if (remember) { if (oldDecisions) s.data.preferences.decisions = oldDecisions; else delete s.data.preferences.decisions; } s.activityId = id; persist(); });
-      } else {
-        const replace = action === "conflict-choose" && conflicts.every(c => c.replaceable) ? conflicts : [];
-        commitActivity(item, replace, action === "conflict-choose" && remember);
+      else if (action === "conflict-keep") skipActivity(item, conflicts, remember);
+      else {
+        const replace = action === "conflict-choose" && conflicts.every(conflict => conflict.replaceable) ? conflicts : [];
+        if (commitActivity(item, replace, action === "conflict-choose" && remember)) addition = { item, from };
       }
-    } else if (action === "skip-activity" && item) { const wasSkipped = s.data.planner.skippedIds.includes(id); s.data.planner.skippedIds = [...new Set([...s.data.planner.skippedIds, id])]; if (s.data.planner.activityMode !== "grid") advanceActivity(id); persist(); toast("Skipped for now", () => { if (!wasSkipped) s.data.planner.skippedIds = s.data.planner.skippedIds.filter(i => i !== id); s.activityId = id; persist(); }); }
-    else if (action === "reset-skipped") { s.data.planner.skippedIds = []; persist(); }
+    }
+    else if (action === "skip-activity" && item) skipActivity(item);
+    else if (action === "reset-skipped") saveChange({ ...s.data, planner: { ...s.data.planner, skippedIds: [] } });
     else if (action === "assistant-toggle") { s.assistantOpen = !s.assistantOpen; if (!s.assistantOpen) stopVoice(); }
     else if (action === "assistant-suggest") {
       s.assistantText = target.dataset.prompt || "";
@@ -4143,6 +4258,9 @@ function mountCampusApp(root             , transport                  = serverTr
     if (["scenario-answer", "scenario-step", "scenario-edit", "edit-preference-description"].includes(action || "")) root.querySelector             ("#choice-title, #preference-setup-title")?.focus({ preventScroll: true });
     if (action === "assistant-toggle" && s.assistantOpen) root.querySelector             ("#assistant-input")?.focus();
     if (action === "activity-mode") root.querySelector             (`.mode-button[data-mode="${s.data.planner.activityMode}"]`)?.focus({ preventScroll: true });
+    if (action === "skip-activity" && !s.modal) {
+      (root.querySelector             ('.activity-card [data-action="skip-activity"]') || root.querySelector             (".page-heading h1"))?.focus({ preventScroll: true });
+    }
     if (action === "navigate") root.querySelector(".page-content")?.classList.add("view-enter");
   }
   function updateItemField(t                                      ) {

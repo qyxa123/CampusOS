@@ -550,3 +550,42 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .grade-import-preview{display:grid;gap:8px;list-style:none;padding:0;margin:12px 0}
 .grade-import-preview li{display:grid;gap:3px;background:#f2f6fc;border-radius:7px;padding:9px 12px}
 .grade-import-preview span{font-size:12px;color:#52647d}
+
+.dashboard-overview,.dashboard-discover-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;margin-bottom:16px;align-items:start}
+.dashboard-overview{grid-template-areas:"today updates" "week updates";grid-template-rows:auto 1fr}
+.dashboard-today{grid-area:today}
+.dashboard-week{grid-area:week}
+.dashboard-overview .attention-panel{grid-area:updates;min-width:0;margin:0;padding:19px;background:#fff;border:1px solid #dce5f1;border-radius:14px}
+.dashboard-overview .attention-panel>.section-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.dashboard-overview .attention-panel h2{margin:0;color:#0b2b4d;font-size:18px;font-weight:650}
+.dashboard-overview .attention-row{display:grid;grid-template-columns:27px minmax(0,1fr);align-items:start;gap:8px 10px;padding:10px 0;border-top:1px solid #e0e8f3}
+.dashboard-overview .attention-marker{display:grid;place-items:center;width:27px;height:27px;border-radius:7px;background:#edf3fc;color:#284f7d}
+.dashboard-overview .attention-row.overdue .attention-marker{background:#fff1df;color:#854403}
+.dashboard-overview .attention-row h3{font-size:14px;font-weight:650;line-height:1.35;color:#123354}
+.dashboard-overview .attention-row p,.dashboard-overview .attention-clear{margin-top:4px;color:#52647d;font-size:12px;line-height:1.45}
+.dashboard-overview .attention-row .attention-actions{grid-column:2}
+.dashboard-overview .attention-row small:not(.dashboard-update-context){display:block;margin-top:3px;color:#52647d;font-size:11px}
+.dashboard-today,.dashboard-week,.dashboard-suggestions,.dashboard-setup-link{padding:19px;min-width:0}
+.dashboard-setup-link{margin-bottom:16px}
+.dashboard-panel-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:9px}
+.dashboard-panel-header h2{font-size:18px;font-weight:650;color:#0b2b4d;margin:0}
+.dashboard-panel-header p,.dashboard-empty{font-size:13px;color:#52647d;line-height:1.55;margin:4px 0}
+.dashboard-agenda-when,.dashboard-agenda-name,.dashboard-suggestion-row>span{display:grid;gap:4px;min-width:0}
+.dashboard-agenda-when{color:#375576}
+.dashboard-agenda-row,.dashboard-suggestion-row{display:grid;grid-template-columns:104px minmax(0,1fr) auto;width:100%;text-align:left;align-items:center;gap:10px;padding:11px 2px;border-bottom:1px solid #e0e8f3;font-size:13px;color:#123354;overflow-wrap:anywhere}
+.dashboard-suggestion-row{grid-template-columns:minmax(0,1fr) auto}
+.dashboard-agenda-row:last-child,.dashboard-suggestion-row:last-child{border-bottom:0}
+.dashboard-agenda-row:hover,.dashboard-suggestion-row:hover{background:#f3f7fc}
+.dashboard-agenda-name small,.dashboard-suggestion-row small{font-size:11px;color:#52647d}
+.dashboard-update-context{display:block;font-size:11px;color:#536681;margin-bottom:4px;text-transform:capitalize}
+.dashboard-setup-link{display:flex;justify-content:space-between;gap:12px;align-items:center;color:#334c68;font-size:13px}
+@media(max-width:760px){.dashboard-overview,.dashboard-discover-grid{grid-template-columns:1fr}.dashboard-overview{grid-template-areas:"today" "updates" "week";grid-template-rows:auto}}
+@media(max-width:420px){.dashboard-agenda-row{grid-template-columns:80px minmax(0,1fr) auto}.dashboard-setup-link{align-items:flex-start;flex-direction:column}}
+
+.psu-layout .activity-card-footer{justify-content:flex-end}
+.psu-layout .activity-view-controls>.text-button{white-space:nowrap}
+.activity-preview-details{display:grid;gap:8px;margin:15px 0;border-top:1px solid #dce6f3;padding-top:12px}
+.activity-preview-details>div{display:grid;grid-template-columns:86px minmax(0,1fr);align-items:baseline;gap:8px;padding:8px 11px;border-radius:6px;background:#f2f6fc}
+.activity-preview-details dt{font-size:12px;font-weight:650;color:#536681}
+.activity-preview-details dd{font-size:14px;color:#153a61;overflow-wrap:anywhere}
+.activity-preview-original summary{cursor:pointer;font-size:13px;font-weight:600;margin:12px 0 8px}

@@ -55,6 +55,10 @@ function describePreferences(ui, description, gradeGuidance = false) {
 function finishPreferenceChoices(ui) {
   for (let index = 0; index < 5; index++) ui.click('[data-action="scenario-answer"][data-choice="depends"]');
 }
+function confirmActivity(ui, selector = '[data-action="add-activity"]') {
+  ui.click(selector);
+  ui.click('[data-action="confirm-add-activity"]');
+}
 const notice = "Title: QA Sensor Meetup\nDate: 2099-12-01\nTime: 6 PM\nLocation: Lab Alpha\nBring a sensor and a microcontroller.";
 
 test("the packaged offline app boots, with honest provenance and no runtime errors", async () => {
@@ -211,7 +215,7 @@ test("accepting an activity updates the calendar and exposes only the supplied R
   try {
     assert.equal(ui.doc.querySelectorAll(".calendar-event").length, 0);
     ui.click('[data-view="activities"]');
-    ui.click('[data-action="add-activity"]');
+    confirmActivity(ui);
     assert.deepEqual(ui.data().planner.activityIds, [item.id]);
     assert.equal(ui.doc.querySelector(".rsvp-link").href, item.registrationUrl);
     assert.equal(ui.doc.querySelector(".rsvp-link").target, "_blank");
@@ -300,7 +304,7 @@ test("activity focus pages, compact overview, and view preference work without l
     assert.notEqual(ui.doc.querySelector(".activity-card").dataset.activityId, first);
     ui.click('[data-action="activity-step"][data-step="-1"]');
     assert.equal(ui.doc.querySelector(".activity-card").dataset.activityId, first);
-    ui.click('[data-action="add-activity"]');
+    confirmActivity(ui);
     assert.ok(ui.data().planner.activityIds.includes(first));
     assert.notEqual(ui.doc.querySelector(".activity-card").dataset.activityId, first);
     ui.click('[data-action="activity-mode"][data-mode="grid"]');
@@ -308,11 +312,11 @@ test("activity focus pages, compact overview, and view preference work without l
     assert.ok(count >= 6);
     assert.ok(ui.doc.querySelector(`.activity-card[data-activity-id="${first}"] .activity-added`));
     ui.click('.activity-grid-list [data-action="skip-activity"]');
-    assert.equal(ui.doc.querySelectorAll(".activity-grid-list .activity-card").length, count);
+    assert.equal(ui.doc.querySelectorAll(".activity-grid-list .activity-card").length, count - 1);
     second = await open(ui.dom.window.localStorage.getItem("campus-compass:v2"));
     second.click('[data-view="activities"]');
     assert.equal(second.data().planner.activityMode, "grid");
-    assert.equal(second.doc.querySelectorAll(".activity-grid-list .activity-card").length, count);
+    assert.equal(second.doc.querySelectorAll(".activity-grid-list .activity-card").length, count - 1);
     second.click(`.activity-card[data-activity-id="${first}"] [data-action="activity-focus"]`);
     assert.equal(second.doc.querySelectorAll(".activity-focus-stage .activity-card").length, 1);
     assert.equal(second.doc.querySelector(".activity-card").dataset.activityId, first);
@@ -404,7 +408,7 @@ test("an overlapping activity prompts a real choice; switching, keeping, both, o
   const ui = await open(JSON.stringify(seed));
   const add = `.activity-card[data-activity-id="${climb.id}"] [data-action="add-activity"]`;
   try {
-    ui.click('[data-view="activities"]'); ui.click(add);
+    ui.click('[data-view="activities"]'); confirmActivity(ui, add);
     assert.match(ui.doc.querySelector("#dialog-title").textContent, /These overlap/);
     assert.deepEqual(ui.data().planner.activityIds, [talk.id]);
     assert.ok(ui.doc.querySelector(".new-plan .conflict-fit"));
@@ -416,12 +420,12 @@ test("an overlapping activity prompts a real choice; switching, keeping, both, o
     ui.click('[data-action="undo-dismiss"]');
     assert.deepEqual(ui.data().planner.activityIds, [talk.id]);
     assert.equal(ui.data().preferences.decisions, undefined);
-    ui.click(add); ui.change("#remember-conflict", false); ui.click('[data-action="conflict-keep"]');
+    confirmActivity(ui, add); ui.change("#remember-conflict", false); ui.click('[data-action="conflict-keep"]');
     assert.deepEqual(ui.data().planner.activityIds, [talk.id]);
     assert.ok(ui.data().planner.skippedIds.includes(climb.id));
     assert.equal(ui.data().preferences.decisions, undefined);
     ui.click('[data-action="undo-dismiss"]');
-    ui.click(add); ui.click('[data-action="conflict-both"]');
+    confirmActivity(ui, add); ui.click('[data-action="conflict-both"]');
     assert.deepEqual([...ui.data().planner.activityIds].sort(), [climb.id, talk.id].sort());
     assert.equal(ui.data().preferences.decisions, undefined);
     assert.deepEqual(ui.errors, []);
@@ -435,7 +439,7 @@ test("adding through a personal-plan conflict retains the full weekly series", a
   const ui = await open(JSON.stringify(seed));
   try {
     const series = ui.data().planner.events;
-    ui.click('[data-view="activities"]'); ui.click('[data-action="add-activity"]');
+    ui.click('[data-view="activities"]'); confirmActivity(ui);
     assert.match(ui.doc.querySelector('[data-action="conflict-choose"]').textContent, /Add anyway/);
     ui.click('[data-action="conflict-choose"]');
     assert.deepEqual(ui.data().planner.events, series);
@@ -457,7 +461,7 @@ test("the single student example stays separate from the user's workspace", asyn
     assert.match(ui.doc.querySelector(".sample-workspace-label").textContent, /Student example/);
     assert.ok(sample().items.every(i => i.mode === "example"));
     assert.ok(sample().rawMessages.every(r => r.example && /FICTIONAL STUDENT EXAMPLE/.test(r.originalText)));
-    ui.click('[data-action="add-activity"][data-id="sample-climb"]');
+    confirmActivity(ui, '[data-action="add-activity"][data-id="sample-climb"]');
     assert.match(ui.doc.querySelector("#dialog-title").textContent, /These overlap/);
     ui.click('[data-action="conflict-choose"]');
     assert.deepEqual(sample().planner.activityIds, ["sample-climb"]);
@@ -646,5 +650,37 @@ test("the Gmail preview reports filtering before any original enters the demo wo
     assert.match(ui.doc.querySelector(".raw-list").textContent, /Quiz 4 reminder/);
     assert.doesNotMatch(JSON.stringify(data()), /family picnic|purchase receipt|outside-domain|unlabelled instructor/);
     assert.deepEqual(ui.errors, []);
+  } finally { ui.close(); }
+});
+
+test("calendar review saves only on Add and a failed save keeps the preview open", async () => {
+  const { createDemoData } = await import("../src/lib/demo.ts");
+  const clock = "2026-12-09T15:00:00Z";
+  const seed = createDemoData(new Date(clock));
+  const selected = seed.items.find(item => item.id === "demo-court");
+  seed.items = [selected];
+  seed.planner.events = [];
+  const ui = await open(JSON.stringify(seed), "http://localhost:3099/#calendar", clock);
+  try {
+    ui.click('[data-view="activities"]');
+    ui.click('[data-action="add-activity"]');
+    assert.match(ui.doc.querySelector(".activity-preview-details").textContent, /7 PM ET/);
+    assert.deepEqual(ui.data().planner.activityIds, []);
+    ui.click('[data-action="close-modal"]');
+    assert.deepEqual(ui.data().planner.activityIds, []);
+    ui.click('[data-action="add-activity"]');
+    const storage = ui.dom.window.Storage.prototype;
+    const setItem = storage.setItem;
+    try {
+      storage.setItem = () => { throw new Error("quota fixture"); };
+      ui.click('[data-action="confirm-add-activity"]');
+      assert.ok(ui.doc.querySelector('[data-action="confirm-add-activity"]'));
+      assert.match(ui.doc.querySelector("#app-dialog [role=alert]").textContent, /Saving failed/);
+      assert.deepEqual(ui.data().planner.activityIds, []);
+    } finally { storage.setItem = setItem; }
+    ui.click('[data-action="confirm-add-activity"]');
+    assert.deepEqual(ui.data().planner.activityIds, [selected.id]);
+    ui.click('.primary-nav [data-view="today"]');
+    assert.ok(ui.doc.querySelector(".dashboard-today").textContent.includes(selected.title));
   } finally { ui.close(); }
 });

@@ -15,7 +15,7 @@ export interface ImportModal {
   warnings: string[]; mode: "local" | "ai"; example: boolean;
   rawId: string | null; sourceMessageId: string; sourceVersion: string; previousVersionId: string | null;
 }
-export type Modal = ImportModal | { type: "detail"; id: string } | { type: "raw"; id: string; evidence?: FieldEvidence; returnId?: string } | { type: "edit"; item: CampusItem; error: string } | { type: "ics"; text: string; entries: CalendarEntry[] } | { type: "grade-import"; text: string; preview: GradeBook | null; error: string } | { type: "source"; name: string } | { type: "source-sample"; preview: SourceSamplePreview; error?: string } | { type: "personal"; event: PersonalEvent; error: string } | { type: "rsvp"; id: string } | { type: "schedule-conflict"; id: string; remember: boolean } | { type: "reset" } | null;
+export type Modal = ImportModal | { type: "detail"; id: string } | { type: "raw"; id: string; evidence?: FieldEvidence; returnId?: string } | { type: "edit"; item: CampusItem; error: string } | { type: "ics"; text: string; entries: CalendarEntry[] } | { type: "grade-import"; text: string; preview: GradeBook | null; error: string } | { type: "source"; name: string } | { type: "source-sample"; preview: SourceSamplePreview; error?: string } | { type: "personal"; event: PersonalEvent; error: string } | { type: "rsvp"; id: string } | { type: "activity-preview"; id: string; from?: DOMRect } | { type: "schedule-conflict"; id: string; remember: boolean; from?: DOMRect } | { type: "reset" } | null;
 export interface UIState {
   data: AppData; view: View; filter: Filter; query: string; hideExamples: boolean;
   sampleMode?: boolean;

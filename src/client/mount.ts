@@ -2,7 +2,7 @@ import { createDemoData } from "../lib/demo.ts";
 import { dayKey, validDay } from "../lib/dates.ts";
 import { AI_EXTRACTION_STATUSES, EVIDENCE_FIELDS, INTERESTS } from "../lib/types.ts";
 import { bindFieldEvidence, evidenceMatches } from "../lib/evidence.ts";
-import type { CampusItem, EvidenceField, ExtractResult, Filter, ImportInput, PersonalEvent, View } from "../lib/types.ts";
+import type { CampusItem, EvidenceField, ExtractResult, Filter, ImportInput, PersonalEvent, Preferences, View } from "../lib/types.ts";
 import { isCalendarText, MAX_CALENDAR_CHARS, MAX_CALENDAR_ITEMS, MAX_NOTICE_CHARS, normalizePreferences, validateImport, validateItem } from "../lib/validation.ts";
 import { extractLocal } from "../server/connectors/manual.ts";
 import { extractCalendarFile } from "../lib/calendar-import.ts";
@@ -204,10 +204,11 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     scrollChat();
   }
   function stopVoice() { if (recognition) { recognition.onresult = null; recognition.onerror = null; recognition.onend = null; recognition.abort(); recognition = null; } s.listening = false; s.voiceTarget = undefined; }
-  function advanceActivity(id: string) {
-    const all = activityInventory(s); const index = all.findIndex(i => i.id === id);
-    const pending = new Set(activityQueue(s).map(i => i.id));
-    s.activityId = [...all.slice(index + 1), ...all.slice(0, index)].find(i => pending.has(i.id))?.id || all[(index + 1) % all.length]?.id;
+  function advanceActivity(id: string, previousOrder = activityInventory(s)) {
+    const index = previousOrder.findIndex(item => item.id === id);
+    const pending = new Set(activityQueue(s).map(item => item.id));
+    const next = [...previousOrder.slice(index + 1), ...previousOrder.slice(0, Math.max(0, index))].find(item => pending.has(item.id));
+    s.activityId = next?.id || activityInventory(s)[0]?.id;
   }
   function animateAddition(item: CampusItem, from: DOMRect | undefined) {
     const destination = root.querySelector('[data-view="calendar"]');
@@ -219,28 +220,53 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     root.append(flight); destination.classList.add("calendar-pulse");
     later(() => { flight.remove(); destination.classList.remove("calendar-pulse"); }, 800);
   }
-  function learnConflict(item: CampusItem, conflicts: ScheduleConflict[], preferNew: boolean) {
+  function learnConflict(preferences: Preferences, item: CampusItem, conflicts: ScheduleConflict[], preferNew: boolean) {
     for (const other of conflicts) {
       const key = JSON.stringify([item.id, other.id].sort());
-      if (key.length <= 500) rememberPreference(s.data.preferences, key, preferNew ? activityFact(item) : other, preferNew ? other : activityFact(item));
+      if (key.length <= 500) rememberPreference(preferences, key, preferNew ? activityFact(item) : other, preferNew ? other : activityFact(item));
     }
   }
-  function commitActivity(item: CampusItem, replace: ScheduleConflict[] = [], remember = false) {
-    const id = item.id; const removed = [...new Set(replace.filter(c => c.replaceable && c.itemId).map(c => c.itemId!))];
-    const affected = [id, ...removed]; const skipped = new Set(s.data.planner.skippedIds);
-    const oldReview = item.reviewState; const oldDecisions = s.data.preferences.decisions;
-    s.data.planner.activityIds = [...new Set([...s.data.planner.activityIds.filter(v => !removed.includes(v)), id])];
-    s.data.planner.skippedIds = [...new Set([...s.data.planner.skippedIds, ...removed])].filter(v => v !== id);
-    item.reviewState = "verified";
-    if (remember) learnConflict(item, replace.length ? replace : activityConflicts(s.data, item), true);
-    if (s.data.planner.activityMode !== "grid") advanceActivity(id);
-    persist(); s.modal = item.registrationUrl ? { type: "rsvp", id } : null;
+  function commitActivity(item: CampusItem, replace: ScheduleConflict[] = [], remember = false): boolean {
+    const id = item.id;
+    const removed = [...new Set(replace.filter(conflict => conflict.replaceable && conflict.itemId).map(conflict => conflict.itemId!))];
+    const affected = [id, ...removed];
+    const before = s.data;
+    const skipped = new Set(before.planner.skippedIds);
+    const previousOrder = activityInventory(s);
+    const planner = { ...before.planner,
+      activityIds: [...new Set([...before.planner.activityIds.filter(value => !removed.includes(value)), id])],
+      skippedIds: [...new Set([...before.planner.skippedIds, ...removed])].filter(value => value !== id) };
+    const preferences = { ...before.preferences };
+    if (remember) learnConflict(preferences, item, replace.length ? replace : activityConflicts(before, item), true);
+    const items = before.items.map(candidate => candidate.id === id ? { ...candidate, reviewState: "verified" as const } : candidate);
+    if (!saveChange({ ...before, planner, preferences, items })) return false;
+    if (s.data.planner.activityMode !== "grid") advanceActivity(id, previousOrder);
+    s.modal = item.registrationUrl ? { type: "rsvp", id } : null;
     toast(removed.length ? "Activity switched" : "Added to calendar", () => {
-      s.data.planner.activityIds = [...new Set([...s.data.planner.activityIds.filter(v => v !== id), ...removed])];
-      s.data.planner.skippedIds = s.data.planner.skippedIds.filter(v => !affected.includes(v));
-      s.data.planner.skippedIds.push(...affected.filter(v => skipped.has(v)));
-      item.reviewState = oldReview; if (remember) { if (oldDecisions) s.data.preferences.decisions = oldDecisions; else delete s.data.preferences.decisions; }
-      s.activityId = id; persist();
+      const restoredPlanner = { ...s.data.planner,
+        activityIds: [...new Set([...s.data.planner.activityIds.filter(value => value !== id), ...removed])],
+        skippedIds: [...s.data.planner.skippedIds.filter(value => !affected.includes(value)), ...affected.filter(value => skipped.has(value))] };
+      const restored = s.data.items.map(candidate => candidate.id === id ? { ...candidate, reviewState: item.reviewState } : candidate);
+      const restoredPreferences = remember ? { ...s.data.preferences, decisions: before.preferences.decisions } : s.data.preferences;
+      if (saveChange({ ...s.data, planner: restoredPlanner, items: restored, preferences: restoredPreferences })) s.activityId = id;
+    });
+    return true;
+  }
+  function skipActivity(item: CampusItem, conflicts?: ScheduleConflict[], remember = false) {
+    const id = item.id;
+    const before = s.data;
+    if (before.planner.activityIds.includes(id) || before.planner.skippedIds.includes(id)) return;
+    const previousOrder = activityInventory(s);
+    const planner = { ...before.planner, skippedIds: [...before.planner.skippedIds, id] };
+    const preferences = { ...before.preferences };
+    if (conflicts && remember) learnConflict(preferences, item, conflicts, false);
+    if (!saveChange({ ...before, planner, preferences })) return;
+    if (s.data.planner.activityMode !== "grid") advanceActivity(id, previousOrder);
+    s.modal = null;
+    toast(conflicts ? "Kept your current plan" : "Skipped for now", () => {
+      const restoredPlanner = { ...s.data.planner, skippedIds: s.data.planner.skippedIds.filter(value => value !== id) };
+      const restoredPreferences = remember ? { ...s.data.preferences, decisions: before.preferences.decisions } : s.data.preferences;
+      if (saveChange({ ...s.data, planner: restoredPlanner, preferences: restoredPreferences })) s.activityId = id;
     });
   }
   function startVoice(destination: "assistant" | "preferences") {
@@ -431,27 +457,32 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     else if (action === "new-event") { const date = validDay(target.dataset.date) ? target.dataset.date : s.calendarDay || dayKey(s.now); s.modal = { type: "personal", event: newEvent(date), error: "" }; }
     else if (action === "edit-personal") { const found = s.data.planner.events.find(e => e.id === id); if (found) s.modal = { type: "personal", event: { ...found, weekdays: [...found.weekdays] }, error: "" }; }
     else if (action === "remove-personal") { const old = s.data.planner.events.find(e => e.id === id); if (old) { s.data.planner.events = s.data.planner.events.filter(e => e.id !== id); s.modal = null; persist(); toast("A little space, made.", () => { s.data.planner.events.push(old); persist(); }); } }
-    else if (action === "add-activity" && item?.date) {
-      if (item.reviewState === "conflict") { s.modal = { type: "detail", id }; toast("Please resolve the conflicting details before adding this activity."); }
-      else if (!s.data.planner.activityIds.includes(id)) {
-        if (activityConflicts(s.data, item).length) s.modal = { type: "schedule-conflict", id, remember: true };
-        else { addition = { item, from: target.closest(".activity-card")?.querySelector(".activity-cover")?.getBoundingClientRect() }; commitActivity(item); }
+    else if (action === "add-activity" && item?.date && !s.data.planner.activityIds.includes(id)) {
+      const from = target.closest(".activity-card")?.querySelector(".activity-cover")?.getBoundingClientRect();
+      s.modal = { type: "activity-preview", id, from };
+    }
+    else if (action === "confirm-add-activity" && item?.date && s.modal?.type === "activity-preview" && s.modal.id === id) {
+      const from = s.modal.from;
+      if (item.reviewState === "conflict") {
+        s.modal = { type: "detail", id };
+        toast("Resolve the conflicting details before adding this activity.");
+      } else if (!s.data.planner.activityIds.includes(id) && !s.data.planner.skippedIds.includes(id)) {
+        if (activityConflicts(s.data, item).length) s.modal = { type: "schedule-conflict", id, remember: true, from };
+        else if (commitActivity(item)) addition = { item, from };
       }
-    } else if (["conflict-choose", "conflict-keep", "conflict-both", "show-conflict-day"].includes(action || "") && item && s.modal?.type === "schedule-conflict" && s.modal.id === id) {
-      const conflicts = activityConflicts(s.data, item); const remember = s.modal.remember;
+    }
+    else if (["conflict-choose", "conflict-keep", "conflict-both", "show-conflict-day"].includes(action || "") && item && s.modal?.type === "schedule-conflict" && s.modal.id === id) {
+      const conflicts = activityConflicts(s.data, item);
+      const { from, remember } = s.modal;
       if (action === "show-conflict-day" && item.date) showDate(item.date);
-      else if (action === "conflict-keep") {
-        const wasSkipped = s.data.planner.skippedIds.includes(id); const oldDecisions = s.data.preferences.decisions;
-        if (remember) learnConflict(item, conflicts, false);
-        s.data.planner.skippedIds = [...new Set([...s.data.planner.skippedIds, id])];
-        if (s.data.planner.activityMode !== "grid") advanceActivity(id); s.modal = null; persist();
-        toast("Kept your current plan", () => { if (!wasSkipped) s.data.planner.skippedIds = s.data.planner.skippedIds.filter(v => v !== id); if (remember) { if (oldDecisions) s.data.preferences.decisions = oldDecisions; else delete s.data.preferences.decisions; } s.activityId = id; persist(); });
-      } else {
-        const replace = action === "conflict-choose" && conflicts.every(c => c.replaceable) ? conflicts : [];
-        commitActivity(item, replace, action === "conflict-choose" && remember);
+      else if (action === "conflict-keep") skipActivity(item, conflicts, remember);
+      else {
+        const replace = action === "conflict-choose" && conflicts.every(conflict => conflict.replaceable) ? conflicts : [];
+        if (commitActivity(item, replace, action === "conflict-choose" && remember)) addition = { item, from };
       }
-    } else if (action === "skip-activity" && item) { const wasSkipped = s.data.planner.skippedIds.includes(id); s.data.planner.skippedIds = [...new Set([...s.data.planner.skippedIds, id])]; if (s.data.planner.activityMode !== "grid") advanceActivity(id); persist(); toast("Skipped for now", () => { if (!wasSkipped) s.data.planner.skippedIds = s.data.planner.skippedIds.filter(i => i !== id); s.activityId = id; persist(); }); }
-    else if (action === "reset-skipped") { s.data.planner.skippedIds = []; persist(); }
+    }
+    else if (action === "skip-activity" && item) skipActivity(item);
+    else if (action === "reset-skipped") saveChange({ ...s.data, planner: { ...s.data.planner, skippedIds: [] } });
     else if (action === "assistant-toggle") { s.assistantOpen = !s.assistantOpen; if (!s.assistantOpen) stopVoice(); }
     else if (action === "assistant-suggest") {
       s.assistantText = target.dataset.prompt || "";
@@ -615,6 +646,9 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     if (["scenario-answer", "scenario-step", "scenario-edit", "edit-preference-description"].includes(action || "")) root.querySelector<HTMLElement>("#choice-title, #preference-setup-title")?.focus({ preventScroll: true });
     if (action === "assistant-toggle" && s.assistantOpen) root.querySelector<HTMLElement>("#assistant-input")?.focus();
     if (action === "activity-mode") root.querySelector<HTMLElement>(`.mode-button[data-mode="${s.data.planner.activityMode}"]`)?.focus({ preventScroll: true });
+    if (action === "skip-activity" && !s.modal) {
+      (root.querySelector<HTMLElement>('.activity-card [data-action="skip-activity"]') || root.querySelector<HTMLElement>(".page-heading h1"))?.focus({ preventScroll: true });
+    }
     if (action === "navigate") root.querySelector(".page-content")?.classList.add("view-enter");
   }
   function updateItemField(t: HTMLInputElement | HTMLSelectElement) {

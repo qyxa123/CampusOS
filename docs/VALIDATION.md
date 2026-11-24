@@ -270,3 +270,17 @@ unverified.
 
 The run passed 69 core/API, 29 DOM and seven Chrome scenarios. Typecheck,
 offline packaging and the production build passed.
+
+## Dashboard and activity review
+
+The Dashboard groups today's plans, important course updates and the upcoming
+week. Chrome verified the desktop layout and the 390 × 844 stack. The activity
+test clicked Not now and confirmed the card disappeared without a dialog.
+Add to calendar opened the date, time, location and cost before the
+calendar was changed. Escape left the calendar intact and Add placed the
+activity in today's Dashboard. A DOM quota fixture verified that a failed
+confirmation kept the preview open and the prior calendar intact.
+
+The final pass completed 69 core/API tests, 30 DOM tests and eight Chrome
+scenarios, plus the offline preview, typecheck and production build. The
+11-sample extraction evaluation retained its recorded fixture results.
