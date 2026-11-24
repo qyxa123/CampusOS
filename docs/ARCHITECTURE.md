@@ -26,6 +26,17 @@ The project is a TypeScript modular monolith. Next.js owns the route boundary. A
 5. Matching uses available source identifiers and course, section, assessment and schedule information. Pending updates keep the current schedule visible until the student confirms, defers or retains a separate notice. Confirmation advances the existing item ID and preserves its earlier schedule and source evidence.
 6. Dashboard, Coursework, Calendar and Compass use the same current items. Important changes and overdue coursework have priority independent of the activity recommendations. Calendar export uses confirmed, selected items and retains source-backed time precision and UID.
 
+## Source demo and mailbox scope
+
+The eight platform samples run in a local workspace with a separate storage
+prefix. The mailbox demo passes only the sender domain and labels to its
+filter. A private or transactional label wins, and eligibility requires
+both the Campus label and an allowlisted sender domain. The filter opens
+the body callback only after eligibility is established. Reports retain
+counts, while the approved originals follow the normal save and extraction
+path after confirmation. The source demo uses the same implementation
+from a Next.js browser session and the packaged offline file.
+
 ## Data provenance
 
 Each notice records `mode` (`example`, `local`, or `ai`), the original text, source type, source name, optional safe URL, and import timestamp. Example organization links do not verify the fictional sample events. Unknown dates and locations stay unknown. AI outputs pass structural validation and require user review; grounding is not guaranteed by JSON Schema.

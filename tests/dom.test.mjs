@@ -611,3 +611,22 @@ test("the source workspace previews and saves all platforms without changing nor
     assert.deepEqual(ui.errors, []);
   } finally { ui.close(); }
 });
+
+test("the Gmail preview reports filtering before any original enters the demo workspace", async () => {
+  const ui = await open(undefined, "http://localhost:3099/?simulation=sources#sources");
+  try {
+    const data = () => JSON.parse(ui.dom.window.localStorage.getItem("sources:campus-compass:v2"));
+    ui.click('[data-action="preview-source-sample"][data-source="gmail"]');
+    assert.match(ui.doc.querySelector('[data-mail-report="gmail"]').textContent, /5 checked · 1 eligible · 2 private or transactional · 2 outside scope/);
+    assert.match(ui.doc.querySelector(".source-sample-list").textContent, /Quiz 4 reminder/);
+    assert.doesNotMatch(ui.doc.querySelector("#app-dialog").textContent, /family picnic|purchase receipt|outside-domain|unlabelled instructor/);
+    assert.equal(data().rawMessages.length, 0);
+    ui.click('[data-action="add-source-samples"]');
+    assert.equal(data().rawMessages.length, 1);
+    assert.equal(data().items.length, 1);
+    ui.click('[data-view="notices"]');
+    assert.match(ui.doc.querySelector(".raw-list").textContent, /Quiz 4 reminder/);
+    assert.doesNotMatch(JSON.stringify(data()), /family picnic|purchase receipt|outside-domain|unlabelled instructor/);
+    assert.deepEqual(ui.errors, []);
+  } finally { ui.close(); }
+});

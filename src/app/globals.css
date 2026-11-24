@@ -517,3 +517,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .source-sample-list li{display:grid;grid-template-columns:118px 1fr;gap:12px;border:1px solid #dbe5f3;border-radius:7px;padding:8px 12px;font-size:13px;overflow-wrap:anywhere}
 .source-sample-list li span{color:#536681}
 @media(max-width:540px){.source-demo-intro,.source-manual{align-items:flex-start;flex-direction:column}.source-sample-list li{grid-template-columns:minmax(0,1fr);gap:3px}.source-demo-exit{font-size:10px}}
+
+.source-mail-filter{margin:16px 0;padding:14px;background:#f2f6fc;border:1px solid #d9e4f2;border-radius:8px;color:#273e5b}
+.source-mail-filter h3,.source-sample-heading{margin:0 0 7px;font-size:14px}
+.source-mail-filter p,.source-mail-filter summary{font-size:12px;line-height:1.45}
+.source-mail-filter summary{cursor:pointer}
+.source-mail-filter details p{margin-top:7px;overflow-wrap:anywhere}
+.mail-filter-results{display:grid;gap:8px;padding:0;margin:12px 0;list-style:none}
+.mail-filter-results li{display:grid;gap:3px;padding:9px 11px;background:#fff;border-radius:6px;font-size:12px}

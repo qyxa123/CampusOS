@@ -44,6 +44,8 @@ npm run preview:build
 
 打开 **More → Sources → Open source demo**，或在本地服务打开 `/?simulation=sources#sources`。这里有学校资讯网页、Instagram、Teams、Outlook、Gmail、163 邮箱、GroupMe 和 Canvas 的虚构样本。可预览单个来源或全部八个，再确认保存。样本在独立浏览器工作区，回到自己的工作区时仍可看到原来的数据。
 
+点 **Preview Gmail** 可看到 5 封虚构邮件的筛选结果。校园标签与发件域白名单都通过才可进入预览，明确的私人、家庭、交易或账号安全标签会先排除。演示保留 1 封小测通知，另外 4 封只显示分类计数。筛选发生在读取正文、保存和提取之前，Outlook 和 163 邮箱样本也走同一规则。
+
 确认后，课程通知进入 Coursework 和 Calendar，活动进入 Activity，校园消息进入 Campus updates。Instagram 与 GroupMe 的同一场活动合成一项，保留两个来源的原文。所有来源卡片均可查看原型覆盖范围，真实连接状态在普通 Sources 页显示。
 
 ## 本地提取格式
@@ -120,8 +122,7 @@ npm run preview:local
 | 手动导入、偏好、推荐、收藏 | 已实现；数据保存在浏览器 |
 | LLM API adapter | 已实现提取和行程建议；需要 API key，在线服务通过模拟响应验证 |
 | Canvas / 日历 | 支持本地 `.ics` 文件导入与选中事项的一次性导出 |
-| Outlook / GroupMe | 未连接；只有来源说明与后续扩展边界 |
-| 校园网页抓取 | 未实现；只保存用户附上的来源链接 |
+| 八个平台来源 | 独立工作区可运行虚构数据演示，包含邮箱筛选。真实连接均待授权与验证。 |
 | Supabase | 已准备 SQL schema 和 RLS；登录、repository adapter 和云端同步未接入 |
 | 学校购买的 AI | 待确认是否存在可授权使用的开发者 API |
 | 显式选择学习 | 已实现；场景答案和用户同意记住的冲突选择调整本地排序 |

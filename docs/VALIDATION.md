@@ -242,3 +242,16 @@ retained both originals. Core and DOM tests verified retry from a saved
 original, replay without duplication, and separate storage for normal and
 demo data. The suite passed 63 core/API and 28 DOM tests. Typecheck and
 offline packaging passed.
+
+## Mailbox filtering in the source demo
+
+The Gmail fixture checks five envelopes. One Campus-labelled Quiz notice
+passes, two personal or transactional envelopes are excluded, and two are
+outside the selected label/sender scope. Unit tests use failing body
+callbacks for exclusions to verify that the bodies are never opened.
+The Chrome desktop test verified the report before confirmation, the
+eligible original in All notices, the JSON export, and an unchanged
+normal workspace. No extract/advice or external requests were made during
+that demo. The offline file passed the same Gmail preview and save
+interaction at 390 × 844. The run passed 65 core/API, 29 DOM and six Chrome
+scenarios, plus typecheck and the production build.

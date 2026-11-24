@@ -1,4 +1,5 @@
 import { isSourceDemoOriginal, sampleSourceStatus } from "../lib/source-demo.ts";
+import { CAMPUS_MAIL_SCOPE } from "../lib/source-mail-filter.ts";
 import { findSampleSource, SAMPLE_SOURCES } from "../lib/sources.ts";
 import { action, esc } from "./html.ts";
 import { icon } from "./icons.ts";
@@ -43,8 +44,18 @@ export function sourceModal(s: UIState): string | null {
       <p class="detail-summary">${source.scope}</p><a class="button primary" href="${DEMO_URL}">Open source demo ${icon("arrow", 16)}</a>`;
   }
   if (modal?.type !== "source-sample") return null;
-  return `<h2 id="dialog-title">Preview source samples</h2><p class="module-note">These fictional notices will be added to the local demo workspace.</p>
-    <ul class="source-sample-list">${modal.samples.map(sample => `<li><span>${sample.source.name}</span><strong>${esc(sample.title)}</strong></li>`).join("")}</ul>
+  const { samples, mailReports } = modal.preview;
+  const kept = samples.length;
+  return `<h2 id="dialog-title">Preview source samples</h2><p class="module-note">Eligible fictional notices can be saved in this demo workspace.</p>
+    ${mailReports.length ? `<section class="source-mail-filter" aria-labelledby="source-mail-filter-title">
+      <h3 id="source-mail-filter-title">Mailbox filter</h3>
+      <p>Keep mail with the <strong>${CAMPUS_MAIL_SCOPE.label}</strong> label and an approved sender domain. Personal and transactional labels take priority.</p>
+      <ul class="mail-filter-results">${mailReports.map(({ source, counts }) => `<li data-mail-report="${source.id}">
+        <strong>${source.name}</strong><span>${counts.inspected} checked · ${counts.accepted} eligible · ${counts.privateExcluded} private or transactional · ${counts.outsideScope} outside scope</span></li>`).join("")}</ul>
+      <p class="module-note">The filter checks metadata. Only eligible message bodies are opened.</p>
+      <details><summary>Approved sample sender domains</summary><p>${CAMPUS_MAIL_SCOPE.senderDomains.join(", ")}</p></details></section>` : ""}
+    <h3 class="source-sample-heading">Eligible examples (${kept})</h3>
+    <ul class="source-sample-list">${samples.map(sample => `<li><span>${sample.source.name}</span><strong>${esc(sample.title)}</strong></li>`).join("")}</ul>
     ${modal.error ? `<p class="form-error" role="alert">${esc(modal.error)}</p>` : ""}
-    <div class="dialog-actions">${action("close-modal", "Back", "button secondary")}${action("add-source-samples", "Add example notices", "button primary")}</div>`;
+    <div class="dialog-actions">${action("close-modal", "Back", "button secondary")}${action("add-source-samples", "Add eligible examples", "button primary", kept ? "" : "disabled")}</div>`;
 }

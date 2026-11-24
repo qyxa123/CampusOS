@@ -266,12 +266,12 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     else if (action === "preview-source-sample" && sourceDemo) {
       const source = findSampleSource(target.dataset.source);
       const selected = target.dataset.source === "all" ? SAMPLE_SOURCES : source ? [source] : [];
-      if (selected.length) s.modal = { type: "source-sample", samples: prepareSourceSamples(selected, sourceSampleAnchor(s.data, s.now)) };
+      if (selected.length) s.modal = { type: "source-sample", preview: prepareSourceSamples(selected, sourceSampleAnchor(s.data, s.now)) };
     }
     else if (action === "add-source-samples" && sourceDemo && s.modal?.type === "source-sample") {
       const modal = s.modal;
       try {
-        const staged = stageSourceSamples(s.data, modal.samples, s.now);
+        const staged = stageSourceSamples(s.data, modal.preview.samples, s.now);
         if (!staged.pending.length) {
           s.modal = null;
           toast("These examples are already in the demo.");

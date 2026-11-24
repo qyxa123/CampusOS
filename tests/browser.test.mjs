@@ -244,3 +244,76 @@ test("calendar selection excludes ambiguous times and separates mock source stat
     await popup.getByText("Fictional RSVP site").waitFor();
   } finally { await page.close(); }
 });
+
+test("the eight-source demo keeps Gmail private mail out of the inbox and exported data", { timeout: 35_000 }, async () => {
+  const page = await openPage({ viewport: { width: 1360, height: 900 } }, "/#sources");
+  const remoteRequests = [];
+  const dataRequests = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (["http:", "https:"].includes(url.protocol) && url.origin !== origin) remoteRequests.push(url.origin);
+    if (["/api/extract", "/api/advice"].includes(url.pathname)) dataRequests.push(url.pathname);
+  });
+  const discarded = /family picnic|purchase receipt|outside-domain|unlabelled instructor/;
+  try {
+    await page.reload();
+    await page.getByText("Not connected", { exact: true }).first().waitFor();
+    assert.equal(await page.getByText("Not connected", { exact: true }).count(), 8);
+    const normalData = await page.evaluate(() => localStorage.getItem("campus-compass:v2"));
+    await page.getByRole("link", { name: "Open source demo" }).click();
+    await page.waitForURL("**/?simulation=sources#sources");
+    await page.getByRole("button", { name: "Preview Gmail", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    assert.match(await dialog.locator('[data-mail-report="gmail"]').innerText(), /5 checked · 1 eligible · 2 private or transactional · 2 outside scope/);
+    assert.match(await dialog.locator(".source-sample-list").innerText(), /Quiz 4 reminder/);
+    assert.doesNotMatch(await dialog.innerText(), discarded);
+    const demoData = () => page.evaluate(() => JSON.parse(localStorage.getItem("sources:campus-compass:v2")));
+    assert.equal((await demoData()).rawMessages.length, 0);
+    await dialog.getByRole("button", { name: "Add eligible examples" }).click();
+    assert.equal((await demoData()).rawMessages.length, 1);
+    await page.getByRole("button", { name: "Preview all sources" }).click();
+    assert.equal(await dialog.locator(".source-sample-list li").count(), 8);
+    await dialog.getByRole("button", { name: "Add eligible examples" }).click();
+    assert.equal(await page.getByText("Sample saved", { exact: true }).count(), 8);
+    await nav(page, "Dashboard").click();
+    assert.match(await page.locator(".attention-panel").innerText(), /Quiz 4 reminder/);
+    await page.goto(origin + "/?simulation=sources#sources");
+    await page.getByRole("button", { name: "View all notices" }).click();
+    await page.locator("#source-filter").selectOption("Gmail");
+    assert.equal(await page.locator(".raw-card").count(), 1);
+    assert.doesNotMatch(await page.locator(".raw-list").innerText(), discarded);
+    await page.goto(origin + "/?simulation=sources#sources");
+    const received = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export data", exact: true }).click();
+    const payload = await readFile(await (await received).path(), "utf8");
+    assert.equal(JSON.parse(payload).rawMessages.length, 8);
+    assert.match(payload, /Quiz 4 reminder/);
+    assert.doesNotMatch(payload, discarded);
+    assert.deepEqual(remoteRequests, []);
+    assert.deepEqual(dataRequests, []);
+    assert.equal(await page.evaluate(() => localStorage.getItem("campus-compass:v2")), normalData);
+    await page.getByRole("link", { name: "Back to your workspace" }).click();
+    await page.waitForURL(url => !url.searchParams.has("simulation") && url.hash === "#sources");
+    assert.equal(await page.evaluate(() => localStorage.getItem("campus-compass:v2")), normalData);
+  } finally { await page.close(); }
+});
+
+test("the offline source demo keeps its filter preview usable at mobile width", { timeout: 25_000 }, async () => {
+  const offline = new URL("../preview/index.html", import.meta.url);
+  offline.hash = "#sources";
+  const page = await openPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, offline.href);
+  try {
+    await page.getByRole("link", { name: "Open source demo" }).click();
+    await page.getByRole("button", { name: "Preview Gmail", exact: true }).click();
+    assert.match(await page.getByRole("dialog").locator(".source-mail-filter").innerText(), /1 eligible/);
+    const fits = await page.evaluate(() => {
+      const dialog = document.querySelector("dialog");
+      return document.documentElement.scrollWidth <= innerWidth + 1 && dialog.scrollWidth <= dialog.clientWidth + 1;
+    });
+    assert.equal(fits, true);
+    await page.getByRole("button", { name: "Add eligible examples" }).click();
+    assert.match(await page.locator('[data-source-card="gmail"]').innerText(), /Sample saved/);
+    await page.reload();
+    await page.getByText("Sample saved", { exact: true }).waitFor();
+  } finally { await page.close(); }
+});
