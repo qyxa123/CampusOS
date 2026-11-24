@@ -1,9 +1,10 @@
 import { createDemoData } from "../lib/demo.ts";
 import { dayKey, validDay } from "../lib/dates.ts";
-import { EVIDENCE_FIELDS, INTERESTS } from "../lib/types.ts";
+import { AI_EXTRACTION_STATUSES, EVIDENCE_FIELDS, INTERESTS } from "../lib/types.ts";
 import { bindFieldEvidence, evidenceMatches } from "../lib/evidence.ts";
 import type { CampusItem, EvidenceField, ExtractResult, Filter, ImportInput, PersonalEvent, View } from "../lib/types.ts";
 import { isCalendarText, MAX_CALENDAR_CHARS, MAX_CALENDAR_ITEMS, MAX_NOTICE_CHARS, normalizePreferences, validateImport, validateItem } from "../lib/validation.ts";
+import { extractLocal } from "../server/connectors/manual.ts";
 import { extractCalendarFile } from "../lib/calendar-import.ts";
 import { LocalRepository } from "../lib/repository.ts";
 import { finishImport, newRawMessage, originalImport, sameOriginal } from "../lib/messages.ts";
@@ -527,12 +528,15 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     raw.status = "processing"; raw.error = null; persist(); m.busy = true; m.error = ""; render();
     request = new AbortController(); const currentRequest = request; const timeout = later(() => currentRequest.abort(), 45000);
     try {
-      const result = calendar ? extractCalendarFile(m.form, new Date()) : await transport.extract(m.form, currentRequest.signal);
+      const result: ExtractResult = calendar ? extractCalendarFile(m.form, new Date()) : await transport.extract(m.form, currentRequest.signal).catch(error => {
+        if (!m.form.useAI) throw error;
+        return { items: extractLocal(m.form), mode: "local", aiStatus: "failed", warnings: ["AI could not finish. Local extraction completed."] };
+      });
       if (disposed || s.modal !== m) return;
       if (!Array.isArray(result.items) || result.items.length > (calendar ? MAX_CALENDAR_ITEMS : 12)) throw new Error("The extraction response was invalid.");
       const checked = result.items.map(validateItem); if (checked.some(i => !i)) throw new Error("The response included invalid details. Your original is saved; please retry.");
       m.items = (checked as CampusItem[]).map(i => ({ ...i, originalText: calendar ? i.originalText : m.form.text, sourceName: m.form.sourceName, sourceUrl: m.form.sourceUrl || i.sourceUrl, rawMessageIds: [raw.id], fieldEvidence: bindFieldEvidence(i, raw), ...(m.example ? { mode: "example" as const } : {}) }));
-      m.selected = m.items.map(i => i.id); m.mode = result.mode === "ai" ? "ai" : "local"; m.warnings = Array.isArray(result.warnings) ? result.warnings.filter(i => typeof i === "string") : []; m.stage = "preview"; raw.status = m.items.length ? "needs_review" : "empty"; persist();
+      m.selected = m.items.map(i => i.id); m.mode = result.mode === "ai" ? "ai" : "local"; m.warnings = Array.isArray(result.warnings) ? result.warnings.filter(i => typeof i === "string") : []; m.stage = "preview"; raw.aiStatus = AI_EXTRACTION_STATUSES.find(status => status === result.aiStatus); raw.status = m.items.length ? "needs_review" : "empty"; persist();
     } catch (error) { raw.status = "failed"; raw.error = error instanceof Error && error.name !== "AbortError" ? error.message : "Extraction timed out. Please try again."; persist(); if (!disposed && s.modal === m) m.error = raw.error; }
     finally { clearTimeout(timeout); timers.delete(timeout); m.busy = false; if (request === currentRequest) request = null; render(); }
   }

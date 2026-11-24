@@ -35,8 +35,8 @@ test("invalid bodies and unsupported content types return useful errors", async 
 test("oversize bodies are bounded even without a content-length header", async () => {
   assert.equal((await extractHandler(request({ ...input, text: "a".repeat(130_000) }))).status, 413);
 });
-test("unconfigured AI produces an explicit error instead of simulated AI", async () => {
+test("unconfigured AI returns an explicitly labeled local fallback", async () => {
   const old = process.env.OPENAI_API_KEY; delete process.env.OPENAI_API_KEY;
-  try { const response = await extractHandler(request({ ...input, useAI: true })); assert.equal(response.status, 503); assert.match((await response.json()).error, /not configured/); }
+  try { const response = await extractHandler(request({ ...input, useAI: true })); assert.equal(response.status, 200); const result = await response.json(); assert.equal(result.aiStatus, "unconfigured"); assert.equal(result.mode, "local"); assert.match(result.warnings.join(" "), /not configured/); }
   finally { if (old !== undefined) process.env.OPENAI_API_KEY = old; }
 });

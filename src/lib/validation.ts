@@ -1,4 +1,4 @@
-import { EVIDENCE_FIELDS, INTERESTS } from "./types.ts";
+import { AI_EXTRACTION_STATUSES, EVIDENCE_FIELDS, INTERESTS } from "./types.ts";
 import type { AppData, CampusItem, ImportInput, Preferences, RawMessage } from "./types.ts";
 import { validDay, validTime } from "./dates.ts";
 import { defaultGradeBook, validateGradeBook } from "./grades.ts";
@@ -75,6 +75,7 @@ export function validateItem(value: unknown): CampusItem | null {
     course: shortText("course", 100), section: shortText("section", 30), academicType: ["quiz", "exam", "homework", "office_hours", "course_notice"].includes(String(v.academicType)) ? v.academicType : null,
     scope: shortText("scope", 1000), price: shortText("price"), conditions: shortText("conditions", 1000), registrationUrl: safeUrl(v.registrationUrl), previousSchedule: shortText("previousSchedule", 1000),
     endDate: v.endDate || null, endTime: v.endTime || null, aiImportant: v.aiImportant === true,
+    aiImportanceQuote: shortText("aiImportanceQuote", 500),
     reviewState: ["unreviewed", "verified", "conflict"].includes(String(v.reviewState)) ? v.reviewState : "unreviewed",
     eventStatus: ["scheduled", "rescheduled", "cancelled"].includes(String(v.eventStatus)) ? v.eventStatus : "scheduled",
     completed: v.completed === true, relatedItemIds: Array.isArray(v.relatedItemIds) ? v.relatedItemIds.filter(i => typeof i === "string" && i !== v.id).slice(0, 200) : [],
@@ -100,7 +101,8 @@ export function validateRaw(value: unknown): RawMessage | null {
   if ([r.id, r.sourceName, r.originalText, r.capturedAt].some(s => typeof s !== "string") || !r.id || !Number.isFinite(Date.parse(r.capturedAt))) return null;
   if (!["email", "groupme", "announcement"].includes(r.sourceKind) || !["saved", "processing", "needs_review", "ready", "empty", "failed"].includes(r.status)) return null;
   if (!Array.isArray(r.itemIds) || !Array.isArray(r.attachments) || r.attachments.some(a => !a || typeof a.id !== "string" || typeof a.name !== "string" || !["unread", "parsed", "failed"].includes(a.status) || a.text !== null && typeof a.text !== "string")) return null;
-  return { ...r, sourceUrl: safeUrl(r.sourceUrl), sourceMessageId: typeof r.sourceMessageId === "string" ? r.sourceMessageId : null,
+  const { aiStatus, ...raw } = r;
+  return { ...raw, ...(aiStatus && AI_EXTRACTION_STATUSES.includes(aiStatus) ? { aiStatus } : {}), sourceUrl: safeUrl(r.sourceUrl), sourceMessageId: typeof r.sourceMessageId === "string" ? r.sourceMessageId : null,
     sourceVersion: typeof r.sourceVersion === "string" ? r.sourceVersion : null, previousVersionId: typeof r.previousVersionId === "string" ? r.previousVersionId : null,
     publishedAt: typeof r.publishedAt === "string" && Number.isFinite(Date.parse(r.publishedAt)) ? r.publishedAt : null,
     publishedLocal: sourceLocalTime(r.publishedLocal), sourceTimezone: sourceTimezone(r.sourceTimezone),
@@ -156,7 +158,8 @@ export function mergeItems(existing: CampusItem[], incoming: CampusItem[]): { it
     const index = keys.get(key);
     if (index !== undefined) {
       items[index] = { ...items[index], rawMessageIds: [...new Set([...(items[index].rawMessageIds || []), ...(item.rawMessageIds || [])])],
-        fieldEvidence: mergeFieldEvidence(items[index], item), aiImportant: Boolean(items[index].aiImportant || item.aiImportant) };
+        fieldEvidence: mergeFieldEvidence(items[index], item), aiImportant: Boolean(items[index].aiImportant || item.aiImportant),
+        aiImportanceQuote: items[index].aiImportanceQuote || item.aiImportanceQuote || null };
       mapping[item.id] = items[index].id; continue;
     }
     keys.set(key, items.length); items.push(item); mapping[item.id] = item.id; added++;

@@ -35,6 +35,7 @@ export interface CampusItem {
   endDate?: string | null;
   endTime?: string | null;
   aiImportant?: boolean;
+  aiImportanceQuote?: string | null;
   reviewState?: "unreviewed" | "verified" | "conflict";
   eventStatus?: "scheduled" | "rescheduled" | "cancelled";
   completed?: boolean;
@@ -73,6 +74,7 @@ export interface RawMessage {
   publishedLocal?: string | null; sourceTimezone?: string | null;
   course?: string | null; section?: string | null;
   status: "saved" | "processing" | "needs_review" | "ready" | "empty" | "failed";
+  aiStatus?: ExtractionAIStatus;
   error: string | null; itemIds: string[]; attachments: AttachmentRecord[];
   example: boolean; attention: "open" | "acknowledged"; snoozedUntil: string | null;
 }
@@ -110,6 +112,8 @@ export interface ImportInput {
   publishedLocal?: string | null;
   sourceTimezone?: string | null;
 }
-export interface ExtractResult { items: CampusItem[]; mode: "local" | "ai"; warnings: string[]; }
+export const AI_EXTRACTION_STATUSES = ["used", "unconfigured", "empty", "failed"] as const;
+export type ExtractionAIStatus = typeof AI_EXTRACTION_STATUSES[number];
+export interface ExtractResult { items: CampusItem[]; mode: "local" | "ai"; warnings: string[]; aiStatus?: ExtractionAIStatus; }
 export type View = "today" | "calendar" | "academics" | "activities" | "updates" | "notices" | "grades" | "discover" | "saved" | "sources" | "preferences";
 export type Filter = "all" | "learning" | "life" | "deadline";

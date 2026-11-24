@@ -1,7 +1,8 @@
 import { isCalendarText, validateImport } from "../lib/validation.ts";
 import { extractCalendarFile } from "../lib/calendar-import.ts";
 import { extractLocal } from "./connectors/manual.ts";
-import { extractAI } from "./ai/extract.ts";
+import { combineNoticeExtraction, extractAI } from "./ai/extract.ts";
+import type { ExtractResult, ImportInput } from "../lib/types.ts";
 import { generateAdvice, validateAdviceInput } from "./ai/advice.ts";
 
 function json(data: unknown, status = 200): Response {
@@ -50,6 +51,22 @@ async function readJsonBody(request: Request, limit: number, missing: string, to
   catch { return { error: json({ error: "Invalid JSON request." }, 400) }; }
 }
 
+export async function processNotice(input: ImportInput, now = new Date(), signal?: AbortSignal): Promise<ExtractResult> {
+  if (isCalendarText(input.text)) return extractCalendarFile(input, now);
+  const items = extractLocal(input, now);
+  if (!input.useAI) return { items, mode: "local", warnings: ["Relative dates use the source publication time and time zone."] };
+  if (!process.env.OPENAI_API_KEY) return { items, mode: "local", aiStatus: "unconfigured", warnings: ["AI is not configured. Local extraction completed."] };
+  try {
+    const candidates = await extractAI(input, now, items, signal);
+    if (!candidates.length) return { items, mode: "local", aiStatus: "empty", warnings: ["AI returned no candidates. Local extraction completed."] };
+    const rejected = candidates.reduce((count, candidate) => count + candidate.rejectedFields.length, 0);
+    return { items: combineNoticeExtraction(items, candidates), mode: "ai", aiStatus: "used",
+      warnings: ["Review all facts against the saved source.", ...(rejected ? [`Discarded ${rejected} unsupported AI field${rejected === 1 ? "" : "s"}.`] : [])] };
+  } catch {
+    return { items, mode: "local", aiStatus: "failed", warnings: ["AI could not finish. Local extraction completed."] };
+  }
+}
+
 export async function extractHandler(request: Request): Promise<Response> {
   if (!isLocalRequest(request)) return json({ error: "Import is limited to same-origin localhost requests. Add authentication before deployment." }, 403);
   if (!request.headers.get("content-type")?.includes("application/json")) return json({ error: "Send the notice as JSON." }, 415);
@@ -59,14 +76,9 @@ export async function extractHandler(request: Request): Promise<Response> {
     if ("error" in body) return body.error;
     let input;
     try { input = validateImport(body.value); } catch (error) { return json({ error: (error as Error).message }, 400); }
-    if (isCalendarText(input.text)) return json(extractCalendarFile(input));
-    if (input.useAI && !process.env.OPENAI_API_KEY) return json({ error: "AI is not configured. Turn off AI extraction to use local mode." }, 503);
-    const items = input.useAI ? await extractAI(input) : extractLocal(input);
-    return json({ items, mode: input.useAI ? "ai" : "local", warnings: input.useAI
-      ? ["Review extracted facts against the original notice before adding."]
-      : ["Rule-based extraction. Relative dates use source publication time and time zone. Review details against the original."] });
+    return json(await processNotice(input, new Date(), request.signal));
   } catch {
-    return json({ error: "Extraction could not finish. Try again using the local extractor; your notice has not been saved." }, 502);
+    return json({ error: "Extraction could not finish. Open the original in All notices to retry." }, 502);
   }
 }
 

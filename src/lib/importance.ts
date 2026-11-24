@@ -29,7 +29,10 @@ export function evaluateImportance(raw: RawMessage | null, item?: CampusItem, no
   }
   if (OFFICE.test(text) && CHANGED.test(text)) { reasons.push("Office hours change / cancellation rule"); evidence.push(text.slice(Math.max(0, text.search(OFFICE) - 30), text.search(OFFICE) + 170)); }
   if (item?.academicType && ["quiz", "exam", "homework"].includes(item.academicType)) reasons.push(`Structured academic field: ${item.academicType}`);
-  if (item?.aiImportant) reasons.push("AI marked this important; factual details still require review");
+  if (item?.aiImportant) {
+    reasons.push("AI marked this important; factual details still require review");
+    if (item.aiImportanceQuote && text.includes(item.aiImportanceQuote)) evidence.push(item.aiImportanceQuote);
+  }
   const overdue = item ? isOverdue(item, now) : false;
   if (overdue) reasons.push("Overdue and not marked handled");
   else if (item?.deadline && daysAway(item.deadline, now) <= 2 && !item.completed) reasons.push("Deadline within two days");

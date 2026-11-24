@@ -153,3 +153,24 @@ compared both source notices, exercised a failed confirmation write and a
 successful retry, and verified the stable item, historical room, coursework,
 calendar projection and persistence. A separate core test kept different
 sections and two same-title events on different weeks distinct.
+
+## P0-4 extraction evaluation
+
+Run `npm run evaluate:notices` to print the expected labels, actual fields and
+cited excerpts for all 11 fictional samples in
+`tests/fixtures/notice-evaluation.json`. Append `-- --json` for structured
+output or `-- --live` to opt into sending these fixtures to the configured
+model. The fixture evaluation keeps rule and provider signals independent.
+
+| Path | Alert precision | Important recall | Critical change recall | Field results |
+| --- | --- | --- | --- | --- |
+| Rules and source fields | 6/7 | 6/7 | 3/3 | 21 correct, 10 expected unknown |
+| Simulated Responses API | 4/4 | 4/7 | 0/3 | 13 correct, 10 expected unknown, 7 missed, 1 wrong status |
+| Combined with the simulated provider | 7/8 | 7/7 | 3/3 | 21 correct, 10 expected unknown |
+
+The mock timed out once and returned an empty array once. The combined path
+retained the two Office Hours alerts, rejected three unsupported proposals,
+and surfaced the mock's lab-clearance alert. The optional practice Quiz still
+triggered the keyword rule. These scores describe the fixtures and injected
+responses. Live evaluation reported `OPENAI_API_KEY unconfigured`.
+All 56 core/API tests, 27 DOM tests, typecheck and offline packaging passed.

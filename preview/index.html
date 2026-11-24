@@ -580,6 +580,7 @@ const INTERESTS = ["Engineering", "AI & tech", "Research", "Career", "Sports", "
                           
                           
                         
+                                    
                                                        
                                                           
                       
@@ -618,6 +619,7 @@ const EVIDENCE_FIELDS = ["date", "time", "endDate", "endTime", "deadline", "dead
                                                                  
                                                   
                                                                                  
+                                
                                                                            
                                                                                     
  
@@ -655,11 +657,13 @@ const EVIDENCE_FIELDS = ["date", "time", "endDate", "endTime", "deadline", "dead
                                  
                                  
  
-                                                                                                 
+const AI_EXTRACTION_STATUSES = ["used", "unconfigured", "empty", "failed"]         ;
+                                                                       
+                                                                                                                                
                                                                                                                                                            
                                                               
 
-return { INTERESTS, EVIDENCE_FIELDS };
+return { INTERESTS, EVIDENCE_FIELDS, AI_EXTRACTION_STATUSES };
 })();
 __campusModules["src/lib/grades.ts"] = (() => {
                                             
@@ -1064,7 +1068,7 @@ function publication(input                                                      
 return { sourceTimezone, sourceLocalTime, publication };
 })();
 __campusModules["src/lib/validation.ts"] = (() => {
-const {  EVIDENCE_FIELDS, INTERESTS  } = __campusModules["src/lib/types.ts"];
+const {  AI_EXTRACTION_STATUSES, EVIDENCE_FIELDS, INTERESTS  } = __campusModules["src/lib/types.ts"];
                                                                                             
 const {  validDay, validTime  } = __campusModules["src/lib/dates.ts"];
 const {  defaultGradeBook, validateGradeBook  } = __campusModules["src/lib/grades.ts"];
@@ -1141,6 +1145,7 @@ function validateItem(value         )                    {
     course: shortText("course", 100), section: shortText("section", 30), academicType: ["quiz", "exam", "homework", "office_hours", "course_notice"].includes(String(v.academicType)) ? v.academicType : null,
     scope: shortText("scope", 1000), price: shortText("price"), conditions: shortText("conditions", 1000), registrationUrl: safeUrl(v.registrationUrl), previousSchedule: shortText("previousSchedule", 1000),
     endDate: v.endDate || null, endTime: v.endTime || null, aiImportant: v.aiImportant === true,
+    aiImportanceQuote: shortText("aiImportanceQuote", 500),
     reviewState: ["unreviewed", "verified", "conflict"].includes(String(v.reviewState)) ? v.reviewState : "unreviewed",
     eventStatus: ["scheduled", "rescheduled", "cancelled"].includes(String(v.eventStatus)) ? v.eventStatus : "scheduled",
     completed: v.completed === true, relatedItemIds: Array.isArray(v.relatedItemIds) ? v.relatedItemIds.filter(i => typeof i === "string" && i !== v.id).slice(0, 200) : [],
@@ -1166,7 +1171,8 @@ function validateRaw(value         )                    {
   if ([r.id, r.sourceName, r.originalText, r.capturedAt].some(s => typeof s !== "string") || !r.id || !Number.isFinite(Date.parse(r.capturedAt))) return null;
   if (!["email", "groupme", "announcement"].includes(r.sourceKind) || !["saved", "processing", "needs_review", "ready", "empty", "failed"].includes(r.status)) return null;
   if (!Array.isArray(r.itemIds) || !Array.isArray(r.attachments) || r.attachments.some(a => !a || typeof a.id !== "string" || typeof a.name !== "string" || !["unread", "parsed", "failed"].includes(a.status) || a.text !== null && typeof a.text !== "string")) return null;
-  return { ...r, sourceUrl: safeUrl(r.sourceUrl), sourceMessageId: typeof r.sourceMessageId === "string" ? r.sourceMessageId : null,
+  const { aiStatus, ...raw } = r;
+  return { ...raw, ...(aiStatus && AI_EXTRACTION_STATUSES.includes(aiStatus) ? { aiStatus } : {}), sourceUrl: safeUrl(r.sourceUrl), sourceMessageId: typeof r.sourceMessageId === "string" ? r.sourceMessageId : null,
     sourceVersion: typeof r.sourceVersion === "string" ? r.sourceVersion : null, previousVersionId: typeof r.previousVersionId === "string" ? r.previousVersionId : null,
     publishedAt: typeof r.publishedAt === "string" && Number.isFinite(Date.parse(r.publishedAt)) ? r.publishedAt : null,
     publishedLocal: sourceLocalTime(r.publishedLocal), sourceTimezone: sourceTimezone(r.sourceTimezone),
@@ -1222,7 +1228,8 @@ function mergeItems(existing              , incoming              )             
     const index = keys.get(key);
     if (index !== undefined) {
       items[index] = { ...items[index], rawMessageIds: [...new Set([...(items[index].rawMessageIds || []), ...(item.rawMessageIds || [])])],
-        fieldEvidence: mergeFieldEvidence(items[index], item), aiImportant: Boolean(items[index].aiImportant || item.aiImportant) };
+        fieldEvidence: mergeFieldEvidence(items[index], item), aiImportant: Boolean(items[index].aiImportant || item.aiImportant),
+        aiImportanceQuote: items[index].aiImportanceQuote || item.aiImportanceQuote || null };
       mapping[item.id] = items[index].id; continue;
     }
     keys.set(key, items.length); items.push(item); mapping[item.id] = item.id; added++;
@@ -1272,6 +1279,295 @@ function createDemoData(now = new Date())          {
 }
 
 return { createDemoData };
+})();
+__campusModules["src/lib/importance.ts"] = (() => {
+                                                                       
+const {  campusTime, dayKey, daysAway  } = __campusModules["src/lib/dates.ts"];
+
+                                                                                                                              
+const KEYWORDS = /\b(?:quiz|exam|midterm|final\s+exam|homework|assignment|deadline|due\s+date)\b|考试|小测|作业|截止/gi;
+const OFFICE = /office\s*hours|答疑|办公时间/i;
+const CHANGED = /\b(?:changed?|moved?|rescheduled?|cancel(?:led|ed)?|postponed?|extended?)\b|改期|调整|取消|延期|变更/i;
+function academicType(text        )                      {
+  if (/\bquiz\b|小测/i.test(text)) return "quiz";
+  if (/\bexam\b|midterm|考试/i.test(text)) return "exam";
+  if (/homework|assignment|作业/i.test(text)) return "homework";
+  if (OFFICE.test(text)) return "office_hours";
+  return null;
+}
+function isOverdue(item            , now = new Date())          {
+  if (item.completed || item.eventStatus === "cancelled" || item.historicalOf || item.pendingChange) return false;
+  const date = item.deadline || (["quiz", "exam", "homework"].includes(item.academicType || "") ? item.date : null);
+  const time = item.deadline ? item.deadlineTime : item.time;
+  const today = dayKey(now);
+  return Boolean(date && (date < today || date === today && time && time < campusTime(now)));
+}
+function evaluateImportance(raw                   , item             , now = new Date())             {
+  const text = [raw?.originalText || item?.originalText || "", ...(raw?.attachments.filter(a => a.status === "parsed").map(a => a.text || "") || [])].join("\n");
+  const reasons           = []; const evidence           = [];
+  const matches = [...text.matchAll(new RegExp(KEYWORDS.source, "gi"))];
+  if (matches.length) {
+    reasons.push(`Original-text rule: ${[...new Set(matches.map(m => m[0].toLowerCase()))].slice(0, 5).join(", ")}`);
+    for (const m of matches.slice(0, 3)) evidence.push(text.slice(Math.max(0, m.index  - 45), m.index  + m[0].length + 85));
+  }
+  if (OFFICE.test(text) && CHANGED.test(text)) { reasons.push("Office hours change / cancellation rule"); evidence.push(text.slice(Math.max(0, text.search(OFFICE) - 30), text.search(OFFICE) + 170)); }
+  if (item?.academicType && ["quiz", "exam", "homework"].includes(item.academicType)) reasons.push(`Structured academic field: ${item.academicType}`);
+  if (item?.aiImportant) {
+    reasons.push("AI marked this important; factual details still require review");
+    if (item.aiImportanceQuote && text.includes(item.aiImportanceQuote)) evidence.push(item.aiImportanceQuote);
+  }
+  const overdue = item ? isOverdue(item, now) : false;
+  if (overdue) reasons.push("Overdue and not marked handled");
+  else if (item?.deadline && daysAway(item.deadline, now) <= 2 && !item.completed) reasons.push("Deadline within two days");
+  if (item?.reviewState === "conflict") reasons.push("Conflicting versions / sources need review");
+  if (item?.eventStatus && item.eventStatus !== "scheduled") reasons.push(`Reported ${item.eventStatus}; review the source`);
+  const partial = Boolean(raw?.attachments.some(a => a.status !== "parsed"));
+  if (partial) reasons.push("Some attachment content is unread or failed; coverage is partial");
+  return { important: reasons.length > 0, overdue, reasons, evidence, partial };
+}
+function rawForItem(item            , messages              )                    {
+  return messages.find(r => item.rawMessageIds?.includes(r.id)) || null;
+}
+function importantItems(items              , messages              , now = new Date()) {
+  const priority = (item            , flags            ) => item.pendingChange ? 0 : flags.overdue ? 1 : item.eventStatus === "rescheduled" || item.eventStatus === "cancelled" ? 2 : 3;
+  return items.filter(i => !i.historicalOf && (!i.completed || i.pendingChange) && (!i.changeDeferredUntil || Date.parse(i.changeDeferredUntil) <= now.getTime()))
+    .map(item => ({ item, importance: evaluateImportance(rawForItem(item, messages), item, now) })).filter(row => row.importance.important)
+    .sort((a, b) => priority(a.item, a.importance) - priority(b.item, b.importance) || (a.item.deadline || a.item.date || "9999").localeCompare(b.item.deadline || b.item.date || "9999"));
+}
+
+return { academicType, isOverdue, evaluateImportance, rawForItem, importantItems };
+})();
+__campusModules["src/lib/notice-dates.ts"] = (() => {
+const {  addDays, CAMPUS_TIMEZONE, campusTime, dayKey, validDay, validTime, wallTimeToUTC  } = __campusModules["src/lib/dates.ts"];
+const {  labeledField  } = __campusModules["src/lib/evidence.ts"];
+                                                   
+const {  publication, sourceTimezone  } = __campusModules["src/lib/source-time.ts"];
+                                              
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const names = (list          ) => list.map(name => name.length > 3 ? `${name}|${name.slice(0, 3)}\\.?` : name).join("|");
+const MONTH = `(?:${names(MONTHS)})`;
+const WEEKDAY = `(?:${names(WEEKDAYS)})`;
+const NAMED = `(?:(${WEEKDAY})[, \\t]+)?(${MONTH})[ \\t]+(\\d{1,2})(?:st|nd|rd|th)?(?:[, \\t]+(\\d{4}))?`;
+const DATE_TOKEN = `\\b(?:\\d{4}-\\d{2}-\\d{2}|${NAMED}|(?:this|next)\\s+(?:${WEEKDAY}|week)|today|tomorrow)\\b|今天|明天|后天|(?:本|这|下)周[一二三四五六日天]`;
+const CLOCK = "(?:\\d{1,2}(?::\\d{2})?[ \\t]*(?:a\\.?m\\.?|p\\.?m\\.?)|\\d{1,2}:\\d{2}|noon|midnight|中午|午夜)(?:[ \\t]+(?:Eastern|EDT|EST|ET|UTC|GMT))?(?![a-z0-9:])";
+const CHANGE_TO = /\b(?:moved|rescheduled|postponed|extended|changed)\s+(?:from[^\r\n]{1,140}?\s+)?(?:to|until)\s+/i;
+const SCHEDULE_CUE = /\b(?:is|are|will be|takes? place|starts?|begins?|due|cancelled|canceled|scheduled|on)\b|改期|取消|延期|将于|截止/i;
+const PROSE_LABEL = /^\s*(?:title|subject|date|time|course|section|deadline(?: time)?|end (?:date|time)|location|venue|scope|coverage|previous|before|timezone|标题|主题|日期|时间|课程|班级|截止日期|截止时间|结束日期|结束时间|地点|考试范围|范围|原安排|时区)\s*[:：]/i;
+
+                                                                      
+                                                                                                  
+                                                             
+
+function weekday(day        )         { return new Date(`${day}T12:00:00Z`).getUTCDay(); }
+const byName = (values          , name        ) => values.findIndex(value => value.toLowerCase().startsWith(name.toLowerCase().slice(0, 3)));
+
+function parseNoticeDay(expression        , publishedDay               )                {
+  const text = expression.trim().toLowerCase();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return validDay(text) ? text : null;
+  const named = new RegExp(`^${NAMED}$`, "i").exec(text);
+  if (named) {
+    const [, namedWeekday, namedMonth, day, statedYear] = named;
+    const year = Number(publishedDay?.slice(0, 4));
+    const month = String(byName(MONTHS, namedMonth) + 1).padStart(2, "0");
+    const candidates = (statedYear ? [statedYear] : publishedDay ? [year - 1, year, year + 1] : [])
+      .map(value => `${value}-${month}-${day.padStart(2, "0")}`)
+      .filter(date => validDay(date) && (!namedWeekday || weekday(date) === byName(WEEKDAYS, namedWeekday))
+        && (Boolean(statedYear) || Math.abs(Date.parse(date) - Date.parse(publishedDay )) <= 182 * 86_400_000));
+    return candidates.length === 1 ? candidates[0] : null;
+  }
+  if (!publishedDay) return null;
+  if (/^(?:today|今天)$/.test(text)) return publishedDay;
+  if (/^(?:tomorrow|明天)$/.test(text)) return addDays(publishedDay, 1);
+  if (text === "后天") return addDays(publishedDay, 2);
+  const english = new RegExp(`^(this|next)\\s+(${WEEKDAY})$`, "i").exec(text);
+  const chinese = /^([本这下])周([一二三四五六日天])$/.exec(text);
+  if (!english && !chinese) return null;
+  const target = english ? byName(WEEKDAYS, english[2]) : ("一二三四五六日天".indexOf(chinese [2]) + 1) % 7;
+  const daysFromMonday = (weekday(publishedDay) + 6) % 7;
+  return addDays(publishedDay, (target + 6) % 7 - daysFromMonday + (english?.[1] === "next" || chinese?.[1] === "下" ? 7 : 0));
+}
+
+function parseNoticeClock(expression                    )                                               {
+  const text = expression?.trim().toLowerCase().replaceAll(".", "");
+  if (!text) return null;
+  const explicitZone = text.match(/\s*(eastern|edt|est|et|utc|gmt)$/)?.[1] || null;
+  const clock = explicitZone ? text.slice(0, -explicitZone.length).trim() : text;
+  const zone = explicitZone === "gmt" || explicitZone === "utc" ? "UTC"
+    : explicitZone === "est" ? "Etc/GMT+5" : explicitZone === "edt" ? "Etc/GMT+4" : explicitZone ? CAMPUS_TIMEZONE : null;
+  if (/^(?:noon|中午)$/.test(clock)) return { time: "12:00", zone };
+  if (/^(?:midnight|午夜)$/.test(clock)) return { time: "00:00", zone };
+  const match = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/.exec(clock);
+  if (!match || !match[2] && !match[3]) return null;
+  const [, hours, minutes = "00", meridiem] = match;
+  let hour = Number(hours);
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return null;
+    hour = hour % 12 + (meridiem === "pm" ? 12 : 0);
+  }
+  const time = `${String(hour).padStart(2, "0")}:${minutes}`;
+  return validTime(time) ? { time, zone } : null;
+}
+
+function scanDate(text        , start = 0)                  {
+  return [...text.matchAll(new RegExp(DATE_TOKEN, "gi"))].map(match => ({ quote: match[0], start: start + match.index }));
+}
+
+function proseDate(raw        )                                                    {
+  const dates = [...raw.matchAll(/[^\r\n]+/g)].flatMap(line => {
+    if (PROSE_LABEL.test(line[0])) return [];
+    const move = CHANGE_TO.exec(line[0]);
+    const start = (move?.index || 0) + (move?.[0].length || 0);
+    return scanDate(line[0].slice(start), line.index + start).filter(date => {
+      const prefix = raw.slice(line.index, date.start);
+      return Boolean(move) || SCHEDULE_CUE.test(prefix);
+    }).map(date => ({
+      date, deadline: /\bdue(?:\s+(?:on|by))?\b|\bdeadline\b|截止/i.test(raw.slice(line.index, date.start))
+    }));
+  });
+  return dates.length === 1 ? dates[0] : null;
+}
+
+function pairedClock(raw        , date               )                            {
+  const end = date.start + date.quote.length;
+  const tail = raw.slice(end);
+  const match = new RegExp(`^([, \\t，]*(?:at\\s+)?)(${CLOCK})`, "i").exec(tail) || /^([, \t，]*at\s+)(\d{1,2})(?![\da-z:-])/i.exec(tail);
+  if (match) return { quote: match[2], start: end + match[1].length };
+}
+
+function noticeSchedule(raw        , input             , academic         )           {
+  const configuredZone = input.sourceTimezone || sourceTimezone(labeledField(raw, "timezone|time zone|时区")?.value);
+  const base = publication({ publishedLocal: input.publishedLocal, sourceTimezone: configuredZone })?.day || null;
+  const prose = academic ? proseDate(raw) : null;
+  const facts           = {};
+  const read = (dateKey                                 , timeKey                                     , dateLabel        , timeLabel        , body                ) => {
+    const labeledDate = labeledField(raw, dateLabel);
+    const labeledDates = labeledDate ? scanDate(labeledDate.quote, labeledDate.start) : [];
+    const datePart = labeledDate ? (labeledDates.length === 1 ? labeledDates[0] : undefined) : body;
+    const dateSource = labeledDate || datePart;
+    if (!dateSource) return;
+    let date = datePart ? parseNoticeDay(datePart.quote, base) : null;
+    const labeledClock = labeledField(raw, timeLabel);
+    const clockSource = labeledClock || (datePart && pairedClock(raw, datePart));
+    const clock = parseNoticeClock(labeledClock?.value || clockSource?.quote);
+    let time = null;
+    if (date && clock) {
+      const zone = clock.zone || configuredZone || (labeledDate ? CAMPUS_TIMEZONE : null);
+      if (zone) {
+        try {
+          const instant = new Date(wallTimeToUTC(date, clock.time, zone));
+          date = dayKey(instant);
+          time = campusTime(instant);
+        } catch { /* the supplied clock time is ambiguous or does not exist */ }
+      }
+    }
+    facts[dateKey] = { start: dateSource.start, quote: dateSource.quote, value: date };
+    if (clockSource) facts[timeKey] = { start: clockSource.start, quote: clockSource.quote, value: time };
+  };
+  read("date", "time", "date|日期", "time|时间", prose && !prose.deadline ? prose.date : undefined);
+  read("deadline", "deadlineTime", "deadline|截止日期", "deadline time|截止时间", prose?.deadline ? prose.date : undefined);
+  read("endDate", "endTime", "end date|结束日期", "end time|结束时间");
+  const endTime = labeledField(raw, "end time|结束时间");
+  if (!facts.endDate && endTime && facts.date?.value) {
+    // An end clock with no end date uses the start's stated date.
+    const startDate = labeledField(raw, "date|日期") || prose?.date;
+    const day = startDate && scanDate(startDate.quote)[0];
+    const date = day ? parseNoticeDay(day.quote, base) : null;
+    const clock = parseNoticeClock(endTime.value);
+    let value = null;
+    if (date && clock) {
+      try {
+        const instant = new Date(wallTimeToUTC(date, clock.time, clock.zone || configuredZone || CAMPUS_TIMEZONE));
+        value = campusTime(instant);
+        if (dayKey(instant) !== facts.date.value) facts.endDate = { ...endTime, value: dayKey(instant) };
+      } catch { /* keep unresolved time for review */ }
+    }
+    facts.endTime = { ...endTime, value };
+  }
+  return facts;
+}
+
+return { parseNoticeDay, parseNoticeClock, noticeSchedule };
+})();
+__campusModules["src/server/connectors/manual.ts"] = (() => {
+                                                                            
+const {  safeUrl  } = __campusModules["src/lib/validation.ts"];
+const {  academicType  } = __campusModules["src/lib/importance.ts"];
+const {  isUnknownFact, labeledField, noticeBlocks  } = __campusModules["src/lib/evidence.ts"];
+const {  noticeSchedule, parseNoticeClock  } = __campusModules["src/lib/notice-dates.ts"];
+                                                        
+
+const TAG_RULES                       = [
+  ["Engineering", /engineer|sensor|microcontroller|hardware|robot|embedded|breadboard|电路|工程|传感器/i],
+  ["AI & tech", /\bai\b|artificial intelligence|software|coding|hackathon|programming|人工智能|编程/i],
+  ["Research", /research|laboratory|\blab\b|thesis|科研|实验室/i],
+  ["Career", /career|internship|résumé|resume|recruit|scholarship|职业|实习|奖学金/i],
+  ["Sports", /sport|badminton|basketball|running|run club|fitness|hiking|recreation|羽毛球|运动|篮球/i],
+  ["Arts", /\bart\b|arts|music|concert|gallery|museum|film|theatre|音乐|电影|艺术/i],
+  ["Community", /community|volunteer|meetup|social|friends|club|社区|社团|志愿|聚会/i]
+];
+function parseTime(text                    )                {
+  return parseNoticeClock(text)?.time || null;
+}
+
+function extractLocal(input             , now = new Date())               {
+  return noticeBlocks(input.text).slice(0, 12).map(({ quote: raw, start }, index) => {
+    const lines = raw.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const field = (label        ) => labeledField(raw, label)?.value;
+    const type = academicType(raw);
+    const numbered = raw.match(/\b(?:quiz|(?:midterm |final )?exam|midterm|homework|assignment)\s+(?:(?:no\.?|#)\s*)?\d+[a-z]?\b/i)?.[0];
+    const title = (field("title|subject|标题|主题") || numbered || (type === "office_hours" && "Office hours") || lines[0] || "Imported notice").slice(0, 160);
+    const course = field("course|课程")?.slice(0, 100) || input.course || null;
+    const sections = new Set([...raw.matchAll(/\bsection\s*#?\s*(\d[\da-z]*)\b/gi)].map(match => match[1].toUpperCase()));
+    const section = field("section|班级")?.slice(0, 30) || (sections.size === 1 ? [...sections][0] : sections.size ? null : input.section ?? null);
+    const content = lines.filter(s => !/^(title|subject|date|time|location|deadline|deadline time|url|link|标题|主题|日期|时间|地点|截止日期)\s*[:：]/i.test(s)).join(" ");
+    const interests = TAG_RULES.filter(([, pattern]) => pattern.test(raw)).map(([tag]) => tag);
+    const explicitCategory = field("category|分类");
+    const life = /^(life|生活)$/i.test(explicitCategory || "") || (!/^(learning|学习)$/i.test(explicitCategory || "") && interests.some(i => ["Sports", "Arts", "Community"].includes(i)) && !interests.some(i => ["Engineering", "AI & tech", "Research", "Career"].includes(i)));
+    const schedule = noticeSchedule(raw, input, Boolean(type));
+    const date = schedule.date?.value ?? null;
+    const deadline = schedule.deadline?.value ?? null;
+    const find = (pattern        ) => {
+      const match = pattern.exec(raw);
+      return match ? { start: match.index, quote: match[0], value: match[1] || match[0] } : undefined;
+    };
+    const location = labeledField(raw, "location|venue|地点") || (type ? find(/\b(?:the\s+)?(?:room|location|venue)\s+is\s+(?:TBD|TBA|to be (?:announced|determined|confirmed))\b[.!]?/i) || find(/\b(?:in|at)\s+((?:room|lab)\s+[a-z]*\d[\da-z-]*)\b/i) : undefined);
+    const scope = labeledField(raw, "scope|coverage|考试范围|范围") || (type ? find(/\b(?:covers|will cover)\s+([^.!?\n]+)(?=[.!?\n]|$)/i) : undefined);
+    const status = labeledField(raw, "status|状态") || (type ? find(/\b(?:is|are|was|were|has been|have been|will be)\s+(?:now\s+)?(cancelled|canceled)\b/i) || find(/\b(moved|rescheduled|postponed|extended|changed)\s+(?:from|to|until)\b/i) : undefined);
+    const reported = status?.value.toLowerCase() || "";
+    const eventStatus = /^(?:cancelled|canceled|取消)$/.test(reported) ? "cancelled" : /^(?:rescheduled|moved|postponed|extended|changed|改期|延期)$/.test(reported) ? "rescheduled" : "scheduled";
+    const item             = {
+      id: `import-${crypto.randomUUID()}`, title, summary: (content || title).slice(0, 320),
+      category: life ? "life" : "learning",
+      kind: deadline ? "deadline" : /apply|application|internship|scholarship|招募|申请/.test(raw.toLowerCase()) ? "opportunity" : date ? "event" : "announcement",
+      interests, date, time: schedule.time?.value ?? null,
+      deadline, deadlineTime: schedule.deadlineTime?.value ?? null,
+      location: location && !isUnknownFact(location.value.replace(/^the\s+/i, "")) ? location.value.slice(0, 200) : null,
+      sourceKind: input.sourceKind, sourceName: input.sourceName,
+      sourceUrl: input.sourceUrl || safeUrl(field("url|link|链接")), originalText: raw.trim(),
+      mode: "local", importedAt: new Date(now.getTime() + index).toISOString(),
+      course, section, academicType: type || (course ? "course_notice" : null),
+      scope: scope && !isUnknownFact(scope.value) ? scope.value.slice(0, 1000) : null,
+      price: field("price|cost|费用|价格") || null,
+      conditions: field("conditions|requirements|报名条件|要求") || null,
+      registrationUrl: safeUrl(field("registration|register|报名链接")),
+      endDate: schedule.endDate?.value ?? null,
+      endTime: schedule.endTime?.value ?? null,
+      previousSchedule: field("previous|before|原安排") || null,
+      eventStatus,
+      aiImportant: false, reviewState: "unreviewed", completed: false
+    };
+    const sources = { ...schedule, location, scope, eventStatus: eventStatus !== "scheduled" || /^(scheduled|正常)$/.test(reported) ? status : undefined };
+    item.fieldEvidence = (Object.keys(sources)                   ).flatMap(key => {
+      const source = sources[key];
+      return source ? [{ field: key, value: item[key] ?? null, start: start + source.start, quote: source.quote }] : [];
+    });
+    return item;
+  });
+}
+
+return { parseTime, extractLocal };
 })();
 __campusModules["src/lib/calendar.ts"] = (() => {
                                              
@@ -1349,60 +1645,6 @@ function exportICS(entries                 , now = new Date())         {
 }
 
 return { calendarEntries, wallTimeToUTC, escapeICSText, foldICSLine, exportICS };
-})();
-__campusModules["src/lib/importance.ts"] = (() => {
-                                                                       
-const {  campusTime, dayKey, daysAway  } = __campusModules["src/lib/dates.ts"];
-
-                                                                                                                              
-const KEYWORDS = /\b(?:quiz|exam|midterm|final\s+exam|homework|assignment|deadline|due\s+date)\b|考试|小测|作业|截止/gi;
-const OFFICE = /office\s*hours|答疑|办公时间/i;
-const CHANGED = /\b(?:changed?|moved?|rescheduled?|cancel(?:led|ed)?|postponed?|extended?)\b|改期|调整|取消|延期|变更/i;
-function academicType(text        )                      {
-  if (/\bquiz\b|小测/i.test(text)) return "quiz";
-  if (/\bexam\b|midterm|考试/i.test(text)) return "exam";
-  if (/homework|assignment|作业/i.test(text)) return "homework";
-  if (OFFICE.test(text)) return "office_hours";
-  return null;
-}
-function isOverdue(item            , now = new Date())          {
-  if (item.completed || item.eventStatus === "cancelled" || item.historicalOf || item.pendingChange) return false;
-  const date = item.deadline || (["quiz", "exam", "homework"].includes(item.academicType || "") ? item.date : null);
-  const time = item.deadline ? item.deadlineTime : item.time;
-  const today = dayKey(now);
-  return Boolean(date && (date < today || date === today && time && time < campusTime(now)));
-}
-function evaluateImportance(raw                   , item             , now = new Date())             {
-  const text = [raw?.originalText || item?.originalText || "", ...(raw?.attachments.filter(a => a.status === "parsed").map(a => a.text || "") || [])].join("\n");
-  const reasons           = []; const evidence           = [];
-  const matches = [...text.matchAll(new RegExp(KEYWORDS.source, "gi"))];
-  if (matches.length) {
-    reasons.push(`Original-text rule: ${[...new Set(matches.map(m => m[0].toLowerCase()))].slice(0, 5).join(", ")}`);
-    for (const m of matches.slice(0, 3)) evidence.push(text.slice(Math.max(0, m.index  - 45), m.index  + m[0].length + 85));
-  }
-  if (OFFICE.test(text) && CHANGED.test(text)) { reasons.push("Office hours change / cancellation rule"); evidence.push(text.slice(Math.max(0, text.search(OFFICE) - 30), text.search(OFFICE) + 170)); }
-  if (item?.academicType && ["quiz", "exam", "homework"].includes(item.academicType)) reasons.push(`Structured academic field: ${item.academicType}`);
-  if (item?.aiImportant) reasons.push("AI marked this important; factual details still require review");
-  const overdue = item ? isOverdue(item, now) : false;
-  if (overdue) reasons.push("Overdue and not marked handled");
-  else if (item?.deadline && daysAway(item.deadline, now) <= 2 && !item.completed) reasons.push("Deadline within two days");
-  if (item?.reviewState === "conflict") reasons.push("Conflicting versions / sources need review");
-  if (item?.eventStatus && item.eventStatus !== "scheduled") reasons.push(`Reported ${item.eventStatus}; review the source`);
-  const partial = Boolean(raw?.attachments.some(a => a.status !== "parsed"));
-  if (partial) reasons.push("Some attachment content is unread or failed; coverage is partial");
-  return { important: reasons.length > 0, overdue, reasons, evidence, partial };
-}
-function rawForItem(item            , messages              )                    {
-  return messages.find(r => item.rawMessageIds?.includes(r.id)) || null;
-}
-function importantItems(items              , messages              , now = new Date()) {
-  const priority = (item            , flags            ) => item.pendingChange ? 0 : flags.overdue ? 1 : item.eventStatus === "rescheduled" || item.eventStatus === "cancelled" ? 2 : 3;
-  return items.filter(i => !i.historicalOf && (!i.completed || i.pendingChange) && (!i.changeDeferredUntil || Date.parse(i.changeDeferredUntil) <= now.getTime()))
-    .map(item => ({ item, importance: evaluateImportance(rawForItem(item, messages), item, now) })).filter(row => row.importance.important)
-    .sort((a, b) => priority(a.item, a.importance) - priority(b.item, b.importance) || (a.item.deadline || a.item.date || "9999").localeCompare(b.item.deadline || b.item.date || "9999"));
-}
-
-return { academicType, isOverdue, evaluateImportance, rawForItem, importantItems };
 })();
 __campusModules["src/lib/calendar-import.ts"] = (() => {
 const {  wallTimeToUTC  } = __campusModules["src/lib/calendar.ts"];
@@ -2167,10 +2409,11 @@ function itemExtra(item            , s         )         {
 }
 function rawDialog(raw            , s         , modal                                            )         {
   const importance = evaluateImportance(raw);
+  const aiResult = raw.aiStatus && { used: "AI and local source checks", unconfigured: "Local extraction · AI unconfigured", empty: "Local extraction · AI returned no candidates", failed: "Local extraction · AI could not finish" }[raw.aiStatus];
   const previous               = []; let id = raw.previousVersionId;
   const seen = new Set([raw.id]);
   while (id && !seen.has(id) && previous.length < 30) { seen.add(id); const r = s.data.rawMessages.find(r => r.id === id); if (!r) break; previous.push(r); id = r.previousVersionId; }
-  return `<div class="modal-eyebrow">SAVED ORIGINAL · ${esc(raw.status.replaceAll("_", " "))}</div><h2 id="dialog-title">${esc(raw.sourceName)}</h2><p class="module-note">Captured ${esc(raw.capturedAt)}${raw.sourceMessageId ? ` · Source ID ${esc(raw.sourceMessageId)}` : ""}${raw.sourceVersion ? ` · Version ${esc(raw.sourceVersion)}` : ""}</p>${raw.course || raw.section ? `<p class="module-note">${esc(raw.course)}${raw.section ? ` · Section ${esc(raw.section)}` : ""}</p>` : ""}${raw.publishedLocal || raw.publishedAt || raw.sourceTimezone ? `<p class="module-note">Source publication ${esc(raw.publishedLocal?.replace("T", " ") || raw.publishedAt || "unknown")}${raw.sourceTimezone ? ` · ${esc(raw.sourceTimezone)}` : ""}${raw.publishedAt ? "" : " · needs review"}</p>` : ""}${raw.error ? `<p class="form-error">${esc(raw.error)}</p>` : ""}${importance.important ? `<div class="evidence-box">${importance.reasons.map(r => `<p>${esc(r)}</p>`).join("")}${importance.evidence.map(q => `<blockquote>${esc(q)}</blockquote>`).join("")}</div>` : ""}<pre class="original-text raw-full">${citedOriginal(raw, modal.evidence)}</pre>${modal.returnId ? action("detail", "Back to notice", "button secondary", `data-id="${esc(modal.returnId)}"`) : ""}
+  return `<div class="modal-eyebrow">SAVED ORIGINAL · ${esc(raw.status.replaceAll("_", " "))}</div><h2 id="dialog-title">${esc(raw.sourceName)}</h2><p class="module-note">Captured ${esc(raw.capturedAt)}${raw.sourceMessageId ? ` · Source ID ${esc(raw.sourceMessageId)}` : ""}${raw.sourceVersion ? ` · Version ${esc(raw.sourceVersion)}` : ""}</p>${raw.course || raw.section ? `<p class="module-note">${esc(raw.course)}${raw.section ? ` · Section ${esc(raw.section)}` : ""}</p>` : ""}${raw.publishedLocal || raw.publishedAt || raw.sourceTimezone ? `<p class="module-note">Source publication ${esc(raw.publishedLocal?.replace("T", " ") || raw.publishedAt || "unknown")}${raw.sourceTimezone ? ` · ${esc(raw.sourceTimezone)}` : ""}${raw.publishedAt ? "" : " · needs review"}</p>` : ""}${aiResult ? `<p class="module-note">${esc(aiResult)}</p>` : ""}${raw.error ? `<p class="form-error">${esc(raw.error)}</p>` : ""}${importance.important ? `<div class="evidence-box">${importance.reasons.map(r => `<p>${esc(r)}</p>`).join("")}${importance.evidence.map(q => `<blockquote>${esc(q)}</blockquote>`).join("")}</div>` : ""}<pre class="original-text raw-full">${citedOriginal(raw, modal.evidence)}</pre>${modal.returnId ? action("detail", "Back to notice", "button secondary", `data-id="${esc(modal.returnId)}"`) : ""}
     ${raw.attachments.length ? `<h3>Attachment coverage</h3>${raw.attachments.map(a => `<p class="module-note">${esc(a.name)} · ${esc(a.status)}</p>${a.status === "parsed" ? `<pre class="original-text">${esc(a.text)}</pre>` : ""}`).join("")}` : '<p class="module-note">No attachment content supplied. Only the saved text is covered.</p>'}
     <div class="detail-links">${action("retry-raw", "Extract / retry from original", "button primary", `data-id="${esc(raw.id)}"`)}${action("new-version", "Add an updated version", "button secondary", `data-id="${esc(raw.id)}"`)}</div><div class="detail-links">${action("ack-raw", raw.attention === "acknowledged" ? "Reopen review" : "Acknowledge original", "text-button", `data-id="${esc(raw.id)}"`)}${action("defer-raw", "Defer for an hour", "text-button", `data-id="${esc(raw.id)}"`)}</div>${raw.snoozedUntil ? `<p class="module-note">Deferred until ${esc(raw.snoozedUntil)}. No notification is scheduled; protected items remain visible.</p>` : ""}
     <h3 class="original-heading">Derived items</h3>${raw.itemIds.map(id => action("detail", `${esc(s.data.items.find(i => i.id === id)?.title || id)} ${icon("arrow", 14)}`, "text-button", `data-id="${esc(id)}"`)).join("") || '<p class="module-note">No confirmed derived items. The original remains saved.</p>'}
@@ -2575,7 +2818,7 @@ function preferences(s         )         {
 }
 function importDialog(m             , s         )         {
   const calendar = isCalendarText(m.form.text);
-  if (m.stage === "preview") return `<div class="modal-eyebrow">ONE LAST LOOK</div><h2 id="dialog-title">Make it yours.</h2><p class="muted">${calendar ? "Review the items you want to add to Calendar and Coursework." : "The original is saved independently. Review and correct details before confirming them."}</p><div class="extraction-notice">${icon("info", 18)}<div><b>${calendar ? "Calendar file" : m.mode === "ai" ? "AI extraction" : "Local, rule-based extraction"}</b><p>${esc(m.warnings.join(" "))}</p></div></div>
+  if (m.stage === "preview") return `<div class="modal-eyebrow">ONE LAST LOOK</div><h2 id="dialog-title">Make it yours.</h2><p class="muted">${calendar ? "Review the items you want to add to Calendar and Coursework." : "The original is saved independently. Review and correct details before confirming them."}</p><div class="extraction-notice">${icon("info", 18)}<div><b>${calendar ? "Calendar file" : m.mode === "ai" ? "AI extraction with local source checks" : "Local, rule-based extraction"}</b><p>${esc(m.warnings.join(" "))}</p></div></div>
     <div class="preview-items">${m.items.map(i => `<div class="preview-item"><input type="checkbox" aria-label="Include notice" data-preview-id="${esc(i.id)}" ${m.selected.includes(i.id) ? "checked" : ""} /><div><strong>${esc(i.title)}</strong><span>${i.category === "learning" ? "Learning" : "Life"} · ${esc(prettyDay(i.deadline || i.date, s.now))}${i.deadline ? " · Due" : ""}${i.deadlineTime || i.time ? ` · ${prettyTime(i.deadlineTime || i.time)} ET` : ""}${i.eventStatus === "cancelled" ? " · Cancelled" : ""}</span><p>${esc(i.summary)}</p>${!i.date && !i.deadline ? '<small class="missing-detail">Date needs review.</small>' : ""}<details class="candidate-edit"><summary>Source evidence</summary>${fieldEvidencePanel(i, s.data.rawMessages, true)}</details><details class="candidate-edit"><summary>Review / correct extracted fields</summary>${itemFields(i)}</details></div></div>`).join("") || '<p class="empty-small">No derived items were found. The original remains available in All notices; you can retry or correct the source text.</p>'}</div>${m.error ? `<p class="form-error" role="alert">${esc(m.error)}</p>` : ""}<div class="dialog-actions">${action("import-back", "Back to text", "button secondary")}${action("confirm-import", `Add ${m.selected.length} ${m.selected.length === 1 ? "notice" : "notices"}`, "button primary", m.selected.length ? "" : "disabled")}</div>`;
   return `<div class="modal-eyebrow">A LITTLE LESS COPY & PASTE</div><h2 id="dialog-title">Give that notice a home.</h2><p class="muted">Paste a notice or open a calendar file.</p>
     <form id="import-form"><div class="form-row"><label>Source type<select name="sourceKind"><option value="email" ${m.form.sourceKind === "email" ? "selected" : ""}>Email</option><option value="groupme" ${m.form.sourceKind === "groupme" ? "selected" : ""}>Group message</option><option value="announcement" ${m.form.sourceKind === "announcement" ? "selected" : ""}>Campus announcement</option></select></label><label>Source name<input name="sourceName" maxlength="100" placeholder="e.g. Engineering newsletter" value="${esc(m.form.sourceName)}" /></label></div>
@@ -2634,10 +2877,11 @@ return { esc, visibleItems, renderApp, exampleNotice };
 __campusModules["src/client/mount.ts"] = (() => {
 const {  createDemoData  } = __campusModules["src/lib/demo.ts"];
 const {  dayKey, validDay  } = __campusModules["src/lib/dates.ts"];
-const {  EVIDENCE_FIELDS, INTERESTS  } = __campusModules["src/lib/types.ts"];
+const {  AI_EXTRACTION_STATUSES, EVIDENCE_FIELDS, INTERESTS  } = __campusModules["src/lib/types.ts"];
 const {  bindFieldEvidence, evidenceMatches  } = __campusModules["src/lib/evidence.ts"];
                                                                                                                           
 const {  isCalendarText, MAX_CALENDAR_CHARS, MAX_CALENDAR_ITEMS, MAX_NOTICE_CHARS, normalizePreferences, validateImport, validateItem  } = __campusModules["src/lib/validation.ts"];
+const {  extractLocal  } = __campusModules["src/server/connectors/manual.ts"];
 const {  extractCalendarFile  } = __campusModules["src/lib/calendar-import.ts"];
 const {  LocalRepository  } = __campusModules["src/lib/repository.ts"];
 const {  finishImport, newRawMessage, originalImport, sameOriginal  } = __campusModules["src/lib/messages.ts"];
@@ -3161,12 +3405,15 @@ function mountCampusApp(root             , transport                  = serverTr
     raw.status = "processing"; raw.error = null; persist(); m.busy = true; m.error = ""; render();
     request = new AbortController(); const currentRequest = request; const timeout = later(() => currentRequest.abort(), 45000);
     try {
-      const result = calendar ? extractCalendarFile(m.form, new Date()) : await transport.extract(m.form, currentRequest.signal);
+      const result                = calendar ? extractCalendarFile(m.form, new Date()) : await transport.extract(m.form, currentRequest.signal).catch(error => {
+        if (!m.form.useAI) throw error;
+        return { items: extractLocal(m.form), mode: "local", aiStatus: "failed", warnings: ["AI could not finish. Local extraction completed."] };
+      });
       if (disposed || s.modal !== m) return;
       if (!Array.isArray(result.items) || result.items.length > (calendar ? MAX_CALENDAR_ITEMS : 12)) throw new Error("The extraction response was invalid.");
       const checked = result.items.map(validateItem); if (checked.some(i => !i)) throw new Error("The response included invalid details. Your original is saved; please retry.");
       m.items = (checked                ).map(i => ({ ...i, originalText: calendar ? i.originalText : m.form.text, sourceName: m.form.sourceName, sourceUrl: m.form.sourceUrl || i.sourceUrl, rawMessageIds: [raw.id], fieldEvidence: bindFieldEvidence(i, raw), ...(m.example ? { mode: "example"          } : {}) }));
-      m.selected = m.items.map(i => i.id); m.mode = result.mode === "ai" ? "ai" : "local"; m.warnings = Array.isArray(result.warnings) ? result.warnings.filter(i => typeof i === "string") : []; m.stage = "preview"; raw.status = m.items.length ? "needs_review" : "empty"; persist();
+      m.selected = m.items.map(i => i.id); m.mode = result.mode === "ai" ? "ai" : "local"; m.warnings = Array.isArray(result.warnings) ? result.warnings.filter(i => typeof i === "string") : []; m.stage = "preview"; raw.aiStatus = AI_EXTRACTION_STATUSES.find(status => status === result.aiStatus); raw.status = m.items.length ? "needs_review" : "empty"; persist();
     } catch (error) { raw.status = "failed"; raw.error = error instanceof Error && error.name !== "AbortError" ? error.message : "Extraction timed out. Please try again."; persist(); if (!disposed && s.modal === m) m.error = raw.error; }
     finally { clearTimeout(timeout); timers.delete(timeout); m.busy = false; if (request === currentRequest) request = null; render(); }
   }
@@ -3195,238 +3442,6 @@ function mountCampusApp(root             , transport                  = serverTr
 }
 
 return { mountCampusApp };
-})();
-__campusModules["src/lib/notice-dates.ts"] = (() => {
-const {  addDays, CAMPUS_TIMEZONE, campusTime, dayKey, validDay, validTime, wallTimeToUTC  } = __campusModules["src/lib/dates.ts"];
-const {  labeledField  } = __campusModules["src/lib/evidence.ts"];
-                                                   
-const {  publication, sourceTimezone  } = __campusModules["src/lib/source-time.ts"];
-                                              
-
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const names = (list          ) => list.map(name => name.length > 3 ? `${name}|${name.slice(0, 3)}\\.?` : name).join("|");
-const MONTH = `(?:${names(MONTHS)})`;
-const WEEKDAY = `(?:${names(WEEKDAYS)})`;
-const NAMED = `(?:(${WEEKDAY})[, \\t]+)?(${MONTH})[ \\t]+(\\d{1,2})(?:st|nd|rd|th)?(?:[, \\t]+(\\d{4}))?`;
-const DATE_TOKEN = `\\b(?:\\d{4}-\\d{2}-\\d{2}|${NAMED}|(?:this|next)\\s+(?:${WEEKDAY}|week)|today|tomorrow)\\b|今天|明天|后天|(?:本|这|下)周[一二三四五六日天]`;
-const CLOCK = "(?:\\d{1,2}(?::\\d{2})?[ \\t]*(?:a\\.?m\\.?|p\\.?m\\.?)|\\d{1,2}:\\d{2}|noon|midnight|中午|午夜)(?:[ \\t]+(?:Eastern|EDT|EST|ET|UTC|GMT))?(?![a-z0-9:])";
-const CHANGE_TO = /\b(?:moved|rescheduled|postponed|extended|changed)\s+(?:from[^\r\n]{1,140}?\s+)?(?:to|until)\s+/i;
-const SCHEDULE_CUE = /\b(?:is|are|will be|takes? place|starts?|begins?|due|cancelled|canceled|scheduled|on)\b|改期|取消|延期|将于|截止/i;
-const PROSE_LABEL = /^\s*(?:title|subject|date|time|course|section|deadline(?: time)?|end (?:date|time)|location|venue|scope|coverage|previous|before|timezone|标题|主题|日期|时间|课程|班级|截止日期|截止时间|结束日期|结束时间|地点|考试范围|范围|原安排|时区)\s*[:：]/i;
-
-                                                                      
-                                                                                                  
-                                                             
-
-function weekday(day        )         { return new Date(`${day}T12:00:00Z`).getUTCDay(); }
-const byName = (values          , name        ) => values.findIndex(value => value.toLowerCase().startsWith(name.toLowerCase().slice(0, 3)));
-
-function parseNoticeDay(expression        , publishedDay               )                {
-  const text = expression.trim().toLowerCase();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return validDay(text) ? text : null;
-  const named = new RegExp(`^${NAMED}$`, "i").exec(text);
-  if (named) {
-    const [, namedWeekday, namedMonth, day, statedYear] = named;
-    const year = Number(publishedDay?.slice(0, 4));
-    const month = String(byName(MONTHS, namedMonth) + 1).padStart(2, "0");
-    const candidates = (statedYear ? [statedYear] : publishedDay ? [year - 1, year, year + 1] : [])
-      .map(value => `${value}-${month}-${day.padStart(2, "0")}`)
-      .filter(date => validDay(date) && (!namedWeekday || weekday(date) === byName(WEEKDAYS, namedWeekday))
-        && (Boolean(statedYear) || Math.abs(Date.parse(date) - Date.parse(publishedDay )) <= 182 * 86_400_000));
-    return candidates.length === 1 ? candidates[0] : null;
-  }
-  if (!publishedDay) return null;
-  if (/^(?:today|今天)$/.test(text)) return publishedDay;
-  if (/^(?:tomorrow|明天)$/.test(text)) return addDays(publishedDay, 1);
-  if (text === "后天") return addDays(publishedDay, 2);
-  const english = new RegExp(`^(this|next)\\s+(${WEEKDAY})$`, "i").exec(text);
-  const chinese = /^([本这下])周([一二三四五六日天])$/.exec(text);
-  if (!english && !chinese) return null;
-  const target = english ? byName(WEEKDAYS, english[2]) : ("一二三四五六日天".indexOf(chinese [2]) + 1) % 7;
-  const daysFromMonday = (weekday(publishedDay) + 6) % 7;
-  return addDays(publishedDay, (target + 6) % 7 - daysFromMonday + (english?.[1] === "next" || chinese?.[1] === "下" ? 7 : 0));
-}
-
-function parseNoticeClock(expression                    )                                               {
-  const text = expression?.trim().toLowerCase().replaceAll(".", "");
-  if (!text) return null;
-  const explicitZone = text.match(/\s*(eastern|edt|est|et|utc|gmt)$/)?.[1] || null;
-  const clock = explicitZone ? text.slice(0, -explicitZone.length).trim() : text;
-  const zone = explicitZone === "gmt" || explicitZone === "utc" ? "UTC"
-    : explicitZone === "est" ? "Etc/GMT+5" : explicitZone === "edt" ? "Etc/GMT+4" : explicitZone ? CAMPUS_TIMEZONE : null;
-  if (/^(?:noon|中午)$/.test(clock)) return { time: "12:00", zone };
-  if (/^(?:midnight|午夜)$/.test(clock)) return { time: "00:00", zone };
-  const match = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/.exec(clock);
-  if (!match || !match[2] && !match[3]) return null;
-  const [, hours, minutes = "00", meridiem] = match;
-  let hour = Number(hours);
-  if (meridiem) {
-    if (hour < 1 || hour > 12) return null;
-    hour = hour % 12 + (meridiem === "pm" ? 12 : 0);
-  }
-  const time = `${String(hour).padStart(2, "0")}:${minutes}`;
-  return validTime(time) ? { time, zone } : null;
-}
-
-function scanDate(text        , start = 0)                  {
-  return [...text.matchAll(new RegExp(DATE_TOKEN, "gi"))].map(match => ({ quote: match[0], start: start + match.index }));
-}
-
-function proseDate(raw        )                                                    {
-  const dates = [...raw.matchAll(/[^\r\n]+/g)].flatMap(line => {
-    if (PROSE_LABEL.test(line[0])) return [];
-    const move = CHANGE_TO.exec(line[0]);
-    const start = (move?.index || 0) + (move?.[0].length || 0);
-    return scanDate(line[0].slice(start), line.index + start).filter(date => {
-      const prefix = raw.slice(line.index, date.start);
-      return Boolean(move) || SCHEDULE_CUE.test(prefix);
-    }).map(date => ({
-      date, deadline: /\bdue(?:\s+(?:on|by))?\b|\bdeadline\b|截止/i.test(raw.slice(line.index, date.start))
-    }));
-  });
-  return dates.length === 1 ? dates[0] : null;
-}
-
-function pairedClock(raw        , date               )                            {
-  const end = date.start + date.quote.length;
-  const tail = raw.slice(end);
-  const match = new RegExp(`^([, \\t，]*(?:at\\s+)?)(${CLOCK})`, "i").exec(tail) || /^([, \t，]*at\s+)(\d{1,2})(?![\da-z:-])/i.exec(tail);
-  if (match) return { quote: match[2], start: end + match[1].length };
-}
-
-function noticeSchedule(raw        , input             , academic         )           {
-  const configuredZone = input.sourceTimezone || sourceTimezone(labeledField(raw, "timezone|time zone|时区")?.value);
-  const base = publication({ publishedLocal: input.publishedLocal, sourceTimezone: configuredZone })?.day || null;
-  const prose = academic ? proseDate(raw) : null;
-  const facts           = {};
-  const read = (dateKey                                 , timeKey                                     , dateLabel        , timeLabel        , body                ) => {
-    const labeledDate = labeledField(raw, dateLabel);
-    const labeledDates = labeledDate ? scanDate(labeledDate.quote, labeledDate.start) : [];
-    const datePart = labeledDate ? (labeledDates.length === 1 ? labeledDates[0] : undefined) : body;
-    const dateSource = labeledDate || datePart;
-    if (!dateSource) return;
-    let date = datePart ? parseNoticeDay(datePart.quote, base) : null;
-    const labeledClock = labeledField(raw, timeLabel);
-    const clockSource = labeledClock || (datePart && pairedClock(raw, datePart));
-    const clock = parseNoticeClock(labeledClock?.value || clockSource?.quote);
-    let time = null;
-    if (date && clock) {
-      const zone = clock.zone || configuredZone || (labeledDate ? CAMPUS_TIMEZONE : null);
-      if (zone) {
-        try {
-          const instant = new Date(wallTimeToUTC(date, clock.time, zone));
-          date = dayKey(instant);
-          time = campusTime(instant);
-        } catch { /* the supplied clock time is ambiguous or does not exist */ }
-      }
-    }
-    facts[dateKey] = { start: dateSource.start, quote: dateSource.quote, value: date };
-    if (clockSource) facts[timeKey] = { start: clockSource.start, quote: clockSource.quote, value: time };
-  };
-  read("date", "time", "date|日期", "time|时间", prose && !prose.deadline ? prose.date : undefined);
-  read("deadline", "deadlineTime", "deadline|截止日期", "deadline time|截止时间", prose?.deadline ? prose.date : undefined);
-  read("endDate", "endTime", "end date|结束日期", "end time|结束时间");
-  const endTime = labeledField(raw, "end time|结束时间");
-  if (!facts.endDate && endTime && facts.date?.value) {
-    // An end clock with no end date uses the start's stated date.
-    const startDate = labeledField(raw, "date|日期") || prose?.date;
-    const day = startDate && scanDate(startDate.quote)[0];
-    const date = day ? parseNoticeDay(day.quote, base) : null;
-    const clock = parseNoticeClock(endTime.value);
-    let value = null;
-    if (date && clock) {
-      try {
-        const instant = new Date(wallTimeToUTC(date, clock.time, clock.zone || configuredZone || CAMPUS_TIMEZONE));
-        value = campusTime(instant);
-        if (dayKey(instant) !== facts.date.value) facts.endDate = { ...endTime, value: dayKey(instant) };
-      } catch { /* keep unresolved time for review */ }
-    }
-    facts.endTime = { ...endTime, value };
-  }
-  return facts;
-}
-
-return { parseNoticeDay, parseNoticeClock, noticeSchedule };
-})();
-__campusModules["src/server/connectors/manual.ts"] = (() => {
-                                                                            
-const {  safeUrl  } = __campusModules["src/lib/validation.ts"];
-const {  academicType  } = __campusModules["src/lib/importance.ts"];
-const {  isUnknownFact, labeledField, noticeBlocks  } = __campusModules["src/lib/evidence.ts"];
-const {  noticeSchedule, parseNoticeClock  } = __campusModules["src/lib/notice-dates.ts"];
-                                                        
-
-const TAG_RULES                       = [
-  ["Engineering", /engineer|sensor|microcontroller|hardware|robot|embedded|breadboard|电路|工程|传感器/i],
-  ["AI & tech", /\bai\b|artificial intelligence|software|coding|hackathon|programming|人工智能|编程/i],
-  ["Research", /research|laboratory|\blab\b|thesis|科研|实验室/i],
-  ["Career", /career|internship|résumé|resume|recruit|scholarship|职业|实习|奖学金/i],
-  ["Sports", /sport|badminton|basketball|running|run club|fitness|hiking|recreation|羽毛球|运动|篮球/i],
-  ["Arts", /\bart\b|arts|music|concert|gallery|museum|film|theatre|音乐|电影|艺术/i],
-  ["Community", /community|volunteer|meetup|social|friends|club|社区|社团|志愿|聚会/i]
-];
-function parseTime(text                    )                {
-  return parseNoticeClock(text)?.time || null;
-}
-
-function extractLocal(input             , now = new Date())               {
-  return noticeBlocks(input.text).slice(0, 12).map(({ quote: raw, start }, index) => {
-    const lines = raw.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-    const field = (label        ) => labeledField(raw, label)?.value;
-    const type = academicType(raw);
-    const numbered = raw.match(/\b(?:quiz|(?:midterm |final )?exam|midterm|homework|assignment)\s+(?:(?:no\.?|#)\s*)?\d+[a-z]?\b/i)?.[0];
-    const title = (field("title|subject|标题|主题") || numbered || (type === "office_hours" && "Office hours") || lines[0] || "Imported notice").slice(0, 160);
-    const course = field("course|课程")?.slice(0, 100) || input.course || null;
-    const sections = new Set([...raw.matchAll(/\bsection\s*#?\s*(\d[\da-z]*)\b/gi)].map(match => match[1].toUpperCase()));
-    const section = field("section|班级")?.slice(0, 30) || (sections.size === 1 ? [...sections][0] : sections.size ? null : input.section ?? null);
-    const content = lines.filter(s => !/^(title|subject|date|time|location|deadline|deadline time|url|link|标题|主题|日期|时间|地点|截止日期)\s*[:：]/i.test(s)).join(" ");
-    const interests = TAG_RULES.filter(([, pattern]) => pattern.test(raw)).map(([tag]) => tag);
-    const explicitCategory = field("category|分类");
-    const life = /^(life|生活)$/i.test(explicitCategory || "") || (!/^(learning|学习)$/i.test(explicitCategory || "") && interests.some(i => ["Sports", "Arts", "Community"].includes(i)) && !interests.some(i => ["Engineering", "AI & tech", "Research", "Career"].includes(i)));
-    const schedule = noticeSchedule(raw, input, Boolean(type));
-    const date = schedule.date?.value ?? null;
-    const deadline = schedule.deadline?.value ?? null;
-    const find = (pattern        ) => {
-      const match = pattern.exec(raw);
-      return match ? { start: match.index, quote: match[0], value: match[1] || match[0] } : undefined;
-    };
-    const location = labeledField(raw, "location|venue|地点") || (type ? find(/\b(?:the\s+)?(?:room|location|venue)\s+is\s+(?:TBD|TBA|to be (?:announced|determined|confirmed))\b[.!]?/i) || find(/\b(?:in|at)\s+((?:room|lab)\s+[a-z]*\d[\da-z-]*)\b/i) : undefined);
-    const scope = labeledField(raw, "scope|coverage|考试范围|范围") || (type ? find(/\b(?:covers|will cover)\s+([^.!?\n]+)(?=[.!?\n]|$)/i) : undefined);
-    const status = labeledField(raw, "status|状态") || (type ? find(/\b(?:is|are|was|were|has been|have been|will be)\s+(?:now\s+)?(cancelled|canceled)\b/i) || find(/\b(moved|rescheduled|postponed|extended|changed)\s+(?:from|to|until)\b/i) : undefined);
-    const reported = status?.value.toLowerCase() || "";
-    const eventStatus = /^(?:cancelled|canceled|取消)$/.test(reported) ? "cancelled" : /^(?:rescheduled|moved|postponed|extended|changed|改期|延期)$/.test(reported) ? "rescheduled" : "scheduled";
-    const item             = {
-      id: `import-${crypto.randomUUID()}`, title, summary: (content || title).slice(0, 320),
-      category: life ? "life" : "learning",
-      kind: deadline ? "deadline" : /apply|application|internship|scholarship|招募|申请/.test(raw.toLowerCase()) ? "opportunity" : date ? "event" : "announcement",
-      interests, date, time: schedule.time?.value ?? null,
-      deadline, deadlineTime: schedule.deadlineTime?.value ?? null,
-      location: location && !isUnknownFact(location.value.replace(/^the\s+/i, "")) ? location.value.slice(0, 200) : null,
-      sourceKind: input.sourceKind, sourceName: input.sourceName,
-      sourceUrl: input.sourceUrl || safeUrl(field("url|link|链接")), originalText: raw.trim(),
-      mode: "local", importedAt: new Date(now.getTime() + index).toISOString(),
-      course, section, academicType: type || (course ? "course_notice" : null),
-      scope: scope && !isUnknownFact(scope.value) ? scope.value.slice(0, 1000) : null,
-      price: field("price|cost|费用|价格") || null,
-      conditions: field("conditions|requirements|报名条件|要求") || null,
-      registrationUrl: safeUrl(field("registration|register|报名链接")),
-      endDate: schedule.endDate?.value ?? null,
-      endTime: schedule.endTime?.value ?? null,
-      previousSchedule: field("previous|before|原安排") || null,
-      eventStatus,
-      aiImportant: false, reviewState: "unreviewed", completed: false
-    };
-    const sources = { ...schedule, location, scope, eventStatus: eventStatus !== "scheduled" || /^(scheduled|正常)$/.test(reported) ? status : undefined };
-    item.fieldEvidence = (Object.keys(sources)                   ).flatMap(key => {
-      const source = sources[key];
-      return source ? [{ field: key, value: item[key] ?? null, start: start + source.start, quote: source.quote }] : [];
-    });
-    return item;
-  });
-}
-
-return { parseTime, extractLocal };
 })();
 __campusModules["src/client/mount.ts"].mountCampusApp(document.getElementById("app"), {
 status: async () => ({ aiConfigured: false }),

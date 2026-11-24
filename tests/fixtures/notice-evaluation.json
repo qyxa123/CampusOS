@@ -1,0 +1,79 @@
+[
+  {
+    "id": "quiz-original",
+    "text": "Quiz 3 for Section 001 is Monday, December 14, at 6:00 p.m. in Room 210.",
+    "metadata": { "course": "DEMO 101", "section": "001", "publishedLocal": "2026-12-04T10:00", "sourceTimezone": "America/New_York" },
+    "expected": { "important": true, "title": "Quiz 3", "fields": { "date": "2026-12-14", "time": "18:00", "location": "Room 210", "section": "001" } },
+    "mock": { "title": "Quiz 3", "date": "2026-12-14", "time": "18:00", "location": "Room 210", "aiImportant": true, "citations": { "date": "December 14", "time": "6:00 p.m.", "location": "Room 210" }, "importanceQuote": "Quiz 3 for Section 001" }
+  },
+  {
+    "id": "quiz-moved",
+    "text": "Quiz 3 for Section 001 moved to Friday, December 11, at 7:00 p.m. The room is TBD.",
+    "metadata": { "course": "DEMO 101", "section": "001", "publishedLocal": "2026-12-07T09:00", "sourceTimezone": "America/New_York" },
+    "expected": { "important": true, "change": true, "title": "Quiz 3", "fields": { "date": "2026-12-11", "time": "19:00", "location": null, "eventStatus": "rescheduled", "section": "001" } },
+    "mock": { "title": "Quiz 3", "summary": "Course update.", "location": "Room 911", "citations": { "location": "The room is TBD." } }
+  },
+  {
+    "id": "old-relative",
+    "text": "Quiz 2 will be tomorrow at noon.",
+    "metadata": { "course": "DEMO 101", "publishedLocal": "2026-11-16T08:00", "sourceTimezone": "America/New_York" },
+    "expected": { "important": true, "title": "Quiz 2", "fields": { "date": "2026-11-17", "time": "12:00" } },
+    "mock": { "title": "Quiz 2", "date": "2026-11-17", "time": "12:00", "aiImportant": true, "citations": { "date": "tomorrow", "time": "noon" } }
+  },
+  {
+    "id": "relative-without-publication",
+    "text": "Quiz 2 will be tomorrow at noon.",
+    "metadata": { "course": "DEMO 101", "sourceTimezone": "America/New_York" },
+    "expected": { "important": true, "title": "Quiz 2", "fields": { "date": null, "time": null } },
+    "mock": { "title": "Quiz 2", "date": "2026-12-10", "time": "12:00", "aiImportant": true, "citations": { "date": "tomorrow", "time": "noon" } }
+  },
+  {
+    "id": "office-hours-timeout",
+    "text": "Office hours for Section 001 are canceled this Friday.",
+    "metadata": { "course": "DEMO 101", "publishedLocal": "2026-11-16T08:00", "sourceTimezone": "America/New_York" },
+    "expected": { "important": true, "change": true, "title": "Office hours", "fields": { "date": "2026-11-20", "time": null, "eventStatus": "cancelled", "section": "001" } },
+    "mock": "timeout"
+  },
+  {
+    "id": "office-hours-empty",
+    "text": "Office hours for Section 002 are canceled this Friday.",
+    "metadata": { "course": "DEMO 101" },
+    "expected": { "important": true, "change": true, "title": "Office hours", "fields": { "date": null, "eventStatus": "cancelled", "section": "002" } },
+    "mock": "empty"
+  },
+  {
+    "id": "new-obligation-without-keywords",
+    "text": "Title: Lab clearance\nBring your required safety clearance or you cannot enter the lab.",
+    "metadata": {},
+    "expected": { "important": true, "title": "Lab clearance", "fields": { "date": null, "location": null } },
+    "mock": { "title": "Lab clearance", "aiImportant": true, "importanceQuote": "Bring your required safety clearance or you cannot enter the lab." }
+  },
+  {
+    "id": "practice-quiz-false-positive",
+    "text": "Title: Optional practice quiz\nThe optional practice quiz does not count toward your grade.",
+    "metadata": {},
+    "expected": { "important": false, "title": "Optional practice quiz", "fields": { "date": null } },
+    "mock": { "title": "Optional practice quiz" }
+  },
+  {
+    "id": "club-week-one",
+    "text": "Title: Club Intro\nDate: 2026-12-11\nLocation: Hall A",
+    "metadata": {},
+    "expected": { "important": false, "title": "Club Intro", "fields": { "date": "2026-12-11", "time": null, "location": "Hall A" } },
+    "mock": { "title": "Club Intro", "date": "2026-12-11", "location": "Hall A", "citations": { "date": "2026-12-11", "location": "Hall A" } }
+  },
+  {
+    "id": "club-week-two",
+    "text": "Title: Club Intro\nDate: 2026-12-18\nLocation: Hall A",
+    "metadata": {},
+    "expected": { "important": false, "title": "Club Intro", "fields": { "date": "2026-12-18", "time": null } },
+    "mock": { "title": "Club Intro", "date": "2026-12-18", "citations": { "date": "2026-12-18" } }
+  },
+  {
+    "id": "summer-time",
+    "text": "标题：夏季复习\n日期：2026-07-01\n时间：7 PM\n地点：理科楼",
+    "metadata": { "sourceTimezone": "America/New_York" },
+    "expected": { "important": false, "title": "夏季复习", "fields": { "date": "2026-07-01", "time": "19:00", "location": "理科楼" } },
+    "mock": { "title": "夏季复习", "date": "2026-07-01", "time": "19:00", "location": "理科楼", "citations": { "date": "2026-07-01", "time": "7 PM", "location": "理科楼" } }
+  }
+]
