@@ -1,3 +1,5 @@
+import { MAX_PREFERENCE_DESCRIPTION } from "../lib/preference-setup.ts";
+import { interpretPreferenceWithAI } from "./ai/preferences.ts";
 import { SAMPLE_SOURCES } from "../lib/sources.ts";
 import { isCalendarText, validateImport } from "../lib/validation.ts";
 import { extractCalendarFile } from "../lib/calendar-import.ts";
@@ -107,5 +109,21 @@ export async function adviceHandler(request: Request): Promise<Response> {
     return json(await generateAdvice(input, request.signal));
   } catch {
     return json({ error: "AI advice could not finish." }, 502);
+  }
+}
+
+export async function preferenceHandler(request: Request): Promise<Response> {
+  if (!isLocalRequest(request)) return json({ error: "Preference setup is available on this device." }, 403);
+  if (!request.headers.get("content-type")?.includes("application/json")) return json({ error: "Send the description as JSON." }, 415);
+  if (rateLimited(request, "preferences")) return json({ error: "Wait a minute before interpreting another description." }, 429);
+  try {
+    const body = await readJsonBody(request, 24_000, "Enter a description first.", "The description is too large.");
+    if ("error" in body) return body.error;
+    const description = (body.value as { description?: unknown } | null)?.description;
+    if (typeof description !== "string" || !description.trim() || description.length > MAX_PREFERENCE_DESCRIPTION) return json({ error: "Check the description length." }, 400);
+    if (!process.env.OPENAI_API_KEY) return json({ error: "AI is unconfigured." }, 503);
+    return json(await interpretPreferenceWithAI(description, request.signal));
+  } catch {
+    return json({ error: "AI could not interpret these preferences." }, 502);
   }
 }

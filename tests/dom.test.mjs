@@ -47,6 +47,14 @@ async function importNotice(ui, text, sourceName = "QA notice", metadata = {}) {
   await flush(); assert.ok(ui.doc.querySelector('[data-action="confirm-import"]'), "Extraction reaches review");
   ui.click('[data-action="confirm-import"]'); await flush();
 }
+function describePreferences(ui, description, gradeGuidance = false) {
+  ui.input("#preference-description", description);
+  if (gradeGuidance) ui.change("#setup-grade-guidance", true);
+  ui.doc.querySelector("#preference-description-form").dispatchEvent(new ui.dom.window.Event("submit", { bubbles: true, cancelable: true }));
+}
+function finishPreferenceChoices(ui) {
+  for (let index = 0; index < 5; index++) ui.click('[data-action="scenario-answer"][data-choice="depends"]');
+}
 const notice = "Title: QA Sensor Meetup\nDate: 2099-12-01\nTime: 6 PM\nLocation: Lab Alpha\nBring a sensor and a microcontroller.";
 
 test("the packaged offline app boots, with honest provenance and no runtime errors", async () => {
@@ -76,17 +84,24 @@ test("save, collection navigation, and reload persistence work", async () => {
     assert.deepEqual([...ui.errors, ...second.errors], []);
   } finally { ui.close(); second?.close(); }
 });
-test("balance interactions reorder the actual cards and persist their value", async () => {
+test("preference descriptions set the recommendation emphasis without a slider", async () => {
   const ui = await open();
   try {
     ui.click('[data-view="preferences"]');
-    ui.input("#balance-slider", "0"); assert.equal(ui.doc.querySelector("#life-value").textContent, "100%");
-    ui.change("#balance-slider"); assert.equal(ui.data().preferences.learning, 0);
-    ui.click('[data-view="discover"]'); assert.ok(ui.doc.querySelector(".item-card:not(.urgent-card)").classList.contains("life"));
+    assert.equal(ui.doc.querySelector("#balance-slider"), null);
+    describePreferences(ui, "100% campus life");
+    finishPreferenceChoices(ui);
+    assert.equal(ui.data().preferences.learning, 0);
+    ui.click('[data-view="discover"]');
+    assert.ok(ui.doc.querySelector(".item-card:not(.urgent-card)").classList.contains("life"));
     ui.click('[data-view="preferences"]');
-    ui.input("#balance-slider", "100"); ui.change("#balance-slider");
-    ui.click('[data-view="discover"]'); assert.ok(ui.doc.querySelector(".item-card:not(.urgent-card)").classList.contains("learning"));
-    assert.equal(ui.data().preferences.learning, 100); assert.deepEqual(ui.errors, []);
+    ui.click('[data-action="edit-preference-description"]');
+    describePreferences(ui, "100% academics");
+    finishPreferenceChoices(ui);
+    ui.click('[data-view="discover"]');
+    assert.ok(ui.doc.querySelector(".item-card:not(.urgent-card)").classList.contains("learning"));
+    assert.equal(ui.data().preferences.learning, 100);
+    assert.deepEqual(ui.errors, []);
   } finally { ui.close(); }
 });
 test("search, filters, and example hiding update the displayed notices", async () => {
@@ -314,11 +329,12 @@ test("preferences are directly accessible and persist; resetting them preserves 
     assert.equal(ui.doc.querySelector("h1").textContent, "Preferences");
     assert.equal(ui.doc.querySelector(".workspace-menu").open, false);
     assert.equal(ui.doc.querySelector(".how-panel"), null);
+    describePreferences(ui, "70% academics and 30% campus life. My GPA goal is 3.6.");
+    finishPreferenceChoices(ui);
     assert.equal(ui.doc.querySelector("#preference-course-settings").open, false);
     ui.click('[data-action="interest"][data-value="Arts"]');
     assert.equal(ui.doc.querySelector('[data-action="interest"][data-value="Arts"]').getAttribute("aria-pressed"), "true");
     ui.click('[data-action="interest"][data-value="Engineering"]');
-    ui.input("#balance-slider", "70"); ui.change("#balance-slider");
     ui.click('[data-action="activity-mode"][data-mode="grid"]');
     ui.click("#preference-course-settings > summary");
     ui.input("#profile-courses", "QA 101 / 001"); ui.change("#profile-courses");
@@ -327,8 +343,7 @@ test("preferences are directly accessible and persist; resetting them preserves 
     second = await open(ui.dom.window.localStorage.getItem("campus-compass:v2"));
     second.click('.sidebar-tools [data-view="preferences"]');
     assert.deepEqual(second.data().preferences, preferences);
-    assert.equal(second.doc.querySelector("#learning-value").textContent, "70%");
-    assert.equal(second.doc.querySelector("#life-value").textContent, "30%");
+    assert.match(second.doc.querySelector(".setup-summary").textContent, /coursework · GPA goal 3.6/);
     assert.equal(second.doc.querySelector('[data-mode="grid"]').getAttribute("aria-pressed"), "true");
     assert.equal(second.doc.querySelector("#profile-courses").value, "QA 101 / 001");
     second.click('[data-action="reset-preferences"]');
@@ -352,6 +367,7 @@ test("one-at-a-time preference scenarios persist, support depends and undo, and 
   try {
     ui.click('.sidebar-tools [data-view="preferences"]');
     const manual = ui.data().preferences; const items = ui.data().items;
+    describePreferences(ui, "");
     assert.equal(ui.doc.querySelectorAll(".quiz-option").length, 2);
     ui.click('.quiz-option[data-choice="right"]');
     assert.equal(ui.data().preferences.scenarioAnswers["talk-climbing"], "right");
@@ -361,13 +377,15 @@ test("one-at-a-time preference scenarios persist, support depends and undo, and 
     ui.click('.quiz-option[data-choice="left"]');
     ui.click('[data-action="scenario-answer"][data-choice="depends"]');
     ui.click('.quiz-option[data-choice="right"]');
-    assert.ok(ui.doc.querySelector(".quiz-finished"));
+    ui.click('.quiz-option[data-choice="right"]');
+    ui.click('.quiz-option[data-choice="left"]');
+    assert.match(ui.doc.querySelector("#preference-setup-title").textContent, /Your campus preferences/);
     assert.equal(ui.data().preferences.learning, manual.learning);
     assert.deepEqual(ui.data().preferences.interests, manual.interests);
     second = await open(ui.dom.window.localStorage.getItem("campus-compass:v2"));
     second.click('.sidebar-tools [data-view="preferences"]');
-    assert.ok(second.doc.querySelector(".quiz-finished"));
-    assert.equal(Object.keys(second.data().preferences.scenarioAnswers).length, 3);
+    assert.match(second.doc.querySelector("#preference-setup-title").textContent, /Your campus preferences/);
+    assert.equal(Object.keys(second.data().preferences.scenarioAnswers).length, 5);
     second.click('[data-action="clear-choice-learning"]');
     assert.match(second.doc.querySelector("#choice-title").textContent, /talk or a climb/);
     assert.equal(second.data().preferences.scenarioAnswers, undefined);

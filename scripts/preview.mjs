@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { resolve, sep } from "node:path";
 import { stripTypeScriptTypes } from "node:module";
-import { adviceHandler, extractHandler, statusHandler } from "../src/server/api.ts";
+import { adviceHandler, extractHandler, preferenceHandler, statusHandler } from "../src/server/api.ts";
 
 // Offline development preview, using the SAME UI, styles, extraction, and ranking
 // modules as the Next.js application. It is deliberately bound to loopback.
@@ -23,7 +23,7 @@ const server = createServer(async (incoming, outgoing) => {
     const url = new URL(incoming.url || "/", base);
     if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) { send(403, "This prototype is localhost-only."); return; }
     const path = decodeURIComponent(url.pathname);
-    if (path === "/api/status" || path === "/api/extract" || path === "/api/advice") {
+    if (path === "/api/status" || path === "/api/extract" || path === "/api/advice" || path === "/api/preferences") {
       if (incoming.method !== (path === "/api/status" ? "GET" : "POST")) { send(405, "Method not allowed"); return; }
       const chunks = []; let size = 0;
       for await (const chunk of incoming) { size += chunk.length; if (size > 120_000) { send(413, "Notice too large"); return; } chunks.push(chunk); }
@@ -32,7 +32,7 @@ const server = createServer(async (incoming, outgoing) => {
       const abort = new AbortController();
       outgoing.once("close", () => abort.abort());
       const request = new Request(url, { method: incoming.method, headers, signal: abort.signal, ...(incoming.method === "POST" ? { body: Buffer.concat(chunks) } : {}) });
-      const handler = path === "/api/status" ? statusHandler : path === "/api/extract" ? extractHandler : adviceHandler;
+      const handler = path === "/api/status" ? statusHandler : path === "/api/extract" ? extractHandler : path === "/api/advice" ? adviceHandler : preferenceHandler;
       const response = await handler(request);
       response.headers.forEach((value, key) => outgoing.setHeader(key, value));
       outgoing.writeHead(response.status); outgoing.end(await response.text()); return;

@@ -63,8 +63,16 @@ export interface FieldEvidence {
 }
 export interface PreferenceFact { category: Category; interests: Interest[]; }
 export interface PreferenceDecision { key: string; chosen: PreferenceFact; other: PreferenceFact; }
+export interface PreferenceSetup {
+  description: string;
+  gpaGoal: number | null;
+  gradeGuidance: boolean;
+  complete: boolean;
+  mode: "local" | "ai";
+}
 export interface Preferences {
   learning: number; interests: Interest[];
+  setup?: PreferenceSetup;
   scenarioAnswers?: Record<string, "left" | "right" | "depends">;
   decisions?: PreferenceDecision[];
 }

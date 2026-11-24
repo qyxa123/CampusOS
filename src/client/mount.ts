@@ -16,6 +16,8 @@ import { isAcademic, parsePlannerRequest, validatePersonalEvent } from "../lib/p
 import { buildAdviceInput, isAdviceQuestion, localAdvice, readAdviceAnswer } from "../lib/advice.ts";
 import type { AdviceInput } from "../lib/advice.ts";
 import { gradeResult, visibleCalendarEntries } from "./phase1.ts";
+import { MAX_PREFERENCE_DESCRIPTION, interpretPreferenceDescription, readAIPreferenceProposal } from "../lib/preference-setup.ts";
+import { MAX_GRADE_CSV_CHARS, parseGradeCsv } from "../lib/grade-import.ts";
 import { exportICS } from "../lib/calendar.ts";
 import { PREFERENCE_SCENARIOS, activityFact, rememberPreference } from "../lib/preferences.ts";
 import { activityConflicts } from "../lib/conflicts.ts";
@@ -29,6 +31,7 @@ export interface CampusTransport {
   extract: (input: ImportInput, signal: AbortSignal) => Promise<ExtractResult>;
   status: (signal: AbortSignal) => Promise<{ aiConfigured: boolean }>;
   advise?: (input: AdviceInput, signal: AbortSignal) => Promise<unknown>;
+  interpretPreferences?: (description: string, signal: AbortSignal) => Promise<unknown>;
 }
 const serverTransport: CampusTransport = {
   async extract(input, signal) {
@@ -41,6 +44,11 @@ const serverTransport: CampusTransport = {
   async advise(input, signal) {
     const response = await fetch("/api/advice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input), signal });
     if (!response.ok) throw new Error("AI advice could not finish.");
+    return response.json();
+  },
+  async interpretPreferences(description, signal) {
+    const response = await fetch("/api/preferences", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ description }), signal });
+    if (!response.ok) throw new Error("AI could not interpret these preferences.");
     return response.json();
   }
 };
@@ -71,14 +79,18 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
   const Voice = voices.SpeechRecognition || voices.webkitSpeechRecognition;
   const initialView: Record<string, View> = { "#today": "today", "#dashboard": "today", "#calendar": "calendar", "#coursework": "academics", "#activity": "activities", "#preferences": "preferences", "#notices": "notices", "#saved": "saved", "#sources": "sources", "#grades": "grades", "#discover": "discover", "#updates": "updates" };
   const initialData = repository.load(workspaceDefaults());
-  const s: UIState = { data: initialData, sampleMode, sourceDemo, view: initialView[window.location.hash] || workspaceView, filter: "all", query: "", hideExamples: initialData.planner.hideExamples === true,
+  const accessibleView = (view: View, data: UIState["data"]): View => view === "grades" && !data.preferences.setup?.gradeGuidance ? "preferences" : view;
+  const s: UIState = { data: initialData, sampleMode, sourceDemo, view: accessibleView(initialView[window.location.hash] || workspaceView, initialData), filter: "all", query: "", hideExamples: initialData.planner.hideExamples === true,
     modal: null, aiConfigured: false, storageWritable: !repository.warning, storageWarning: repository.warning,
     toast: "", undoId: null, mobileNav: false, now: new Date(), calendarOffset: 0, calendarDay: null,
     taskFilter: "all", assistantOpen: weekendDemo, assistantText: weekendDemo ? "这周六晚上朋友约我去聚会，我要不要去？" : "",
     assistantMessages: [], assistantDrafts: [],
+    preferenceDescription: initialData.preferences.setup?.description,
+    preferenceGradeGuidance: initialData.preferences.setup?.gradeGuidance,
     voiceSupported: Boolean(Voice), listening: false, voiceLang: "zh-CN" };
   let disposed = false; let request: AbortController | null = null; let recognition: VoiceRecognition | null = null;
   let adviceRequest: AbortController | null = null;
+  let preferenceRequest: AbortController | null = null;
   let lastAdvice: Pick<AdviceInput, "question" | "date"> | undefined;
   const statusRequest = new AbortController(); const timers = new Set<ReturnType<typeof setTimeout>>(); const objectURLs = new Set<string>();
   let modalOpener: { action?: string; id?: string; date?: string; view?: string; source?: string } | null = null;
@@ -191,7 +203,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     render();
     scrollChat();
   }
-  function stopVoice() { if (recognition) { recognition.onresult = null; recognition.onerror = null; recognition.onend = null; recognition.abort(); recognition = null; } s.listening = false; }
+  function stopVoice() { if (recognition) { recognition.onresult = null; recognition.onerror = null; recognition.onend = null; recognition.abort(); recognition = null; } s.listening = false; s.voiceTarget = undefined; }
   function advanceActivity(id: string) {
     const all = activityInventory(s); const index = all.findIndex(i => i.id === id);
     const pending = new Set(activityQueue(s).map(i => i.id));
@@ -231,14 +243,92 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
       s.activityId = id; persist();
     });
   }
-  function startVoice() {
-    if (s.listening) { stopVoice(); return; }
+  function startVoice(destination: "assistant" | "preferences") {
+    if (s.listening && s.voiceTarget === destination) { stopVoice(); return; }
     if (!Voice) return;
-    const voice = new Voice(); recognition = voice; voice.lang = s.voiceLang || "zh-CN"; voice.continuous = false; voice.interimResults = false;
-    voice.onresult = e => { if (disposed) return; const transcript = Array.from({ length: e.results.length }, (_, n) => e.results[n][0].transcript).join(" "); s.assistantText = `${s.assistantText || ""} ${transcript}`.trim().slice(0, 2000); render(); };
-    voice.onerror = e => { if (disposed) return; s.listening = false; addChat("assistant", e.error === "not-allowed" ? "Microphone access wasn’t granted. You can keep typing your plan." : "Voice input couldn’t finish. Please try again or type your plan."); render(); };
-    voice.onend = () => { if (disposed) return; s.listening = false; recognition = null; render(); };
-    try { s.listening = true; voice.start(); } catch { stopVoice(); addChat("assistant", "Voice input isn’t available right now. You can type your plan."); }
+    stopVoice();
+    const voice = new Voice();
+    recognition = voice;
+    s.voiceTarget = destination;
+    voice.lang = s.voiceLang || "zh-CN";
+    voice.continuous = false;
+    voice.interimResults = false;
+    const report = (message: string) => {
+      if (destination === "preferences") s.preferenceError = message;
+      else addChat("assistant", message);
+    };
+    if (destination === "preferences") s.preferenceError = "";
+    voice.onresult = event => {
+      if (disposed || recognition !== voice) return;
+      const transcript = Array.from({ length: event.results.length }, (_, index) => event.results[index][0].transcript).join(" ");
+      if (destination === "preferences") s.preferenceDescription = `${s.preferenceDescription || ""} ${transcript}`.trim().slice(0, MAX_PREFERENCE_DESCRIPTION);
+      else s.assistantText = `${s.assistantText || ""} ${transcript}`.trim().slice(0, 2000);
+      render();
+    };
+    voice.onerror = event => {
+      if (disposed || recognition !== voice) return;
+      s.listening = false;
+      report(event.error === "not-allowed" ? "Microphone access was declined. You can type your answer." : "Voice input could not finish. You can try again or type.");
+      render();
+    };
+    voice.onend = () => {
+      if (disposed || recognition !== voice) return;
+      s.listening = false;
+      s.voiceTarget = undefined;
+      recognition = null;
+      render();
+    };
+    try { s.listening = true; voice.start(); }
+    catch { stopVoice(); report("Voice input is unavailable. You can type your answer."); }
+  }
+  function leavePreferences() {
+    if (s.voiceTarget === "preferences") stopVoice();
+    preferenceRequest?.abort();
+    preferenceRequest = null;
+    s.preferenceBusy = false;
+  }
+  async function continuePreferences(form: HTMLFormElement) {
+    if (s.preferenceBusy) return;
+    stopVoice();
+    const fields = new FormData(form);
+    const description = String(fields.get("description") || "").trim().slice(0, MAX_PREFERENCE_DESCRIPTION);
+    const gradeGuidance = fields.has("gradeGuidance");
+    const local = interpretPreferenceDescription(description);
+    let proposal = local;
+    let mode: "local" | "ai" = "local";
+    if (description && fields.has("useAI") && s.aiConfigured && transport.interpretPreferences) {
+      const controller = new AbortController();
+      preferenceRequest = controller;
+      const timeout = later(() => controller.abort(), 30000);
+      s.preferenceBusy = true;
+      s.preferenceError = "";
+      render();
+      try {
+        const remote = readAIPreferenceProposal(await transport.interpretPreferences(description, controller.signal));
+        if (remote) {
+          proposal = { ...local, learning: local.learning ?? remote.learning, interests: [...new Set([...local.interests, ...remote.interests])] };
+          mode = "ai";
+        }
+      } catch { /* the local proposal is ready */ }
+      finally { clearTimeout(timeout); timers.delete(timeout); }
+      if (disposed || preferenceRequest !== controller || s.view !== "preferences") return;
+      preferenceRequest = null;
+      s.preferenceBusy = false;
+      if (mode === "local") toast("Used the local interpretation.");
+    }
+    const current = s.data.preferences;
+    const next = { ...current, learning: proposal.learning ?? current.learning,
+      interests: proposal.interests.length ? proposal.interests : current.interests,
+      setup: { description, gradeGuidance, gpaGoal: proposal.gpaGoal, complete: false, mode } };
+    s.preferenceDescription = description;
+    s.preferenceGradeGuidance = gradeGuidance;
+    if (saveChange({ ...s.data, preferences: next })) {
+      s.preferenceStage = "choices";
+      s.preferenceStep = 0;
+      s.preferenceError = "";
+    } else s.preferenceError = "Your description could not be saved. Try again when browser storage is available.";
+    render();
+    root.querySelector<HTMLElement>("#choice-title")?.focus();
   }
   function onClick(event: Event) {
     const more = root.querySelector<HTMLDetailsElement>(".workspace-menu");
@@ -255,7 +345,8 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     }
     if (action === "navigate") {
       const view = target.dataset.view as View;
-      if (["today", "calendar", "academics", "activities", "updates", "notices", "grades", "discover", "saved", "sources", "preferences"].includes(view)) s.view = view;
+      if (["today", "calendar", "academics", "activities", "updates", "notices", "grades", "discover", "saved", "sources", "preferences"].includes(view)) s.view = accessibleView(view, s.data);
+      if (s.view !== "preferences") leavePreferences();
       window.history.replaceState(null, "", ({ calendar: "#calendar", academics: "#coursework", activities: "#activity" } as Record<string, string>)[s.view] || `#${s.view}`);
       s.query = ""; s.filter = "all"; s.mobileNav = false; s.calendarDay = null; window.scrollTo({ top: 0, behavior: "smooth" });
     } else if (action === "mobile-menu") s.mobileNav = !s.mobileNav;
@@ -287,20 +378,46 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     }
     else if (action === "filter") s.filter = target.dataset.value as Filter;
     else if (action === "clear-filters") { s.filter = "all"; s.query = ""; }
+    else if (action === "edit-preference-description") {
+      s.preferenceStage = "describe";
+      s.preferenceDescription = s.data.preferences.setup?.description || "";
+      s.preferenceGradeGuidance = s.data.preferences.setup?.gradeGuidance || false;
+      s.preferenceError = "";
+    }
+    else if (action === "preferences-voice") startVoice("preferences");
     else if (action === "scenario-answer") {
-      const index = PREFERENCE_SCENARIOS.findIndex(q => q.id === target.dataset.question); const choice = target.dataset.choice;
-      if (index >= 0 && (choice === "left" || choice === "right" || choice === "depends")) {
-        const question = PREFERENCE_SCENARIOS[index]; const old = s.data.preferences.scenarioAnswers?.[question.id];
-        s.data.preferences.scenarioAnswers = { ...s.data.preferences.scenarioAnswers, [question.id]: choice }; s.preferenceStep = index + 1; persist();
-        toast("Choice saved", () => { if (old) s.data.preferences.scenarioAnswers![question.id] = old; else delete s.data.preferences.scenarioAnswers?.[question.id]; s.preferenceStep = index; persist(); });
+      const index = PREFERENCE_SCENARIOS.findIndex(question => question.id === target.dataset.question);
+      const choice = target.dataset.choice;
+      const old = s.data.preferences;
+      if (old.setup && index >= 0 && (choice === "left" || choice === "right" || choice === "depends")) {
+        const answers: NonNullable<typeof old.scenarioAnswers> = { ...old.scenarioAnswers, [PREFERENCE_SCENARIOS[index].id]: choice };
+        const nextUnanswered = PREFERENCE_SCENARIOS.findIndex(question => !answers[question.id]);
+        const finished = index === PREFERENCE_SCENARIOS.length - 1 && nextUnanswered < 0;
+        const preferences = { ...old, scenarioAnswers: answers, setup: { ...old.setup, complete: finished || old.setup.complete } };
+        if (saveChange({ ...s.data, preferences })) {
+          s.preferenceStage = finished ? "summary" : "choices";
+          s.preferenceStep = index + 1 < PREFERENCE_SCENARIOS.length ? index + 1 : Math.max(0, nextUnanswered);
+          toast(finished ? "Preferences saved." : "Choice saved.", () => {
+            if (saveChange({ ...s.data, preferences: old })) { s.preferenceStage = "choices"; s.preferenceStep = index; }
+          });
+        }
       }
     }
-    else if (action === "scenario-step") { const unanswered = PREFERENCE_SCENARIOS.findIndex(q => !s.data.preferences.scenarioAnswers?.[q.id]); const current = s.preferenceStep ?? (unanswered < 0 ? PREFERENCE_SCENARIOS.length : unanswered); s.preferenceStep = Math.max(0, Math.min(PREFERENCE_SCENARIOS.length - 1, current + Number(target.dataset.step || 0))); }
-    else if (action === "scenario-edit") s.preferenceStep = 0;
+    else if (action === "scenario-step") {
+      const early = PREFERENCE_SCENARIOS.findIndex(question => !s.data.preferences.scenarioAnswers?.[question.id]);
+      s.preferenceStep = Math.max(0, (s.preferenceStep ?? Math.max(0, early)) - 1);
+    }
+    else if (action === "scenario-edit") { s.preferenceStage = "choices"; s.preferenceStep = 0; }
     else if (action === "scenario-clear" || action === "clear-choice-learning") {
-      const answers = s.data.preferences.scenarioAnswers; const decisions = s.data.preferences.decisions;
-      delete s.data.preferences.scenarioAnswers; if (action === "clear-choice-learning") delete s.data.preferences.decisions;
-      s.preferenceStep = 0; persist(); toast("Choices cleared", () => { s.data.preferences.scenarioAnswers = answers; s.data.preferences.decisions = decisions; s.preferenceStep = undefined; persist(); });
+      const old = s.data.preferences;
+      const setup = old.setup ? { ...old.setup, complete: false } : undefined;
+      const next = { ...old, ...(setup ? { setup } : {}) };
+      delete next.scenarioAnswers;
+      if (action === "clear-choice-learning") delete next.decisions;
+      if (saveChange({ ...s.data, preferences: next })) {
+        s.preferenceStage = "choices"; s.preferenceStep = 0;
+        toast("Choices cleared.", () => { if (saveChange({ ...s.data, preferences: old })) { s.preferenceStage = undefined; s.preferenceStep = undefined; } });
+      }
     }
     else if (action === "task-filter") s.taskFilter = target.dataset.filter as UIState["taskFilter"];
     else if (action === "activity-mode") { s.data.planner.activityMode = target.dataset.mode === "grid" ? "grid" : "focus"; persist(); }
@@ -349,7 +466,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
       stopVoice();
     }
     else if (action === "assistant-discard") { s.assistantDrafts = []; addChat("assistant", "Plan discarded. Nothing was added."); }
-    else if (action === "assistant-voice") startVoice();
+    else if (action === "assistant-voice") startVoice("assistant");
     else if (action === "assistant-confirm") {
       const drafts = (s.assistantDrafts || []).map(validatePersonalEvent);
       if (!drafts.length || drafts.some(e => !e)) addChat("assistant", "Please check the event name, date and time before adding.");
@@ -409,9 +526,27 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
       s.assistantMessages = [];
       s.assistantDrafts = [];
       s.assistantText = "";
+      leavePreferences();
+      s.preferenceStage = undefined;
+      s.preferenceStep = undefined;
+      s.preferenceDescription = "";
+      s.preferenceGradeGuidance = false;
+      s.preferenceUseAI = false;
+      s.preferenceError = "";
       s.data = workspaceDefaults(s.now); repository.reset(s.data); s.storageWarning = repository.warning; s.storageWritable = !repository.warning; s.modal = null; s.query = ""; s.filter = "all"; s.hideExamples = false; s.calendarDay = null; s.calendarOffset = 0; toast("Your local space has a fresh start.");
     }
-    else if (action === "reset-preferences") { const old = s.data.preferences; const activityMode = s.data.planner.activityMode; const preferenceStep = s.preferenceStep; s.preferenceStep = undefined; s.data.preferences = normalizePreferences(null); s.data.planner.activityMode = "focus"; persist(); toast("Default preferences restored", () => { s.data.preferences = old; s.data.planner.activityMode = activityMode; s.preferenceStep = preferenceStep; persist(); }); }
+    else if (action === "reset-preferences") {
+      leavePreferences();
+      const old = s.data.preferences; const activityMode = s.data.planner.activityMode;
+      if (saveChange({ ...s.data, preferences: normalizePreferences(null), planner: { ...s.data.planner, activityMode: "focus" } })) {
+        s.preferenceStage = undefined; s.preferenceStep = undefined; s.preferenceDescription = ""; s.preferenceGradeGuidance = false; s.preferenceUseAI = false; s.preferenceError = "";
+        toast("Default preferences restored", () => {
+          if (saveChange({ ...s.data, preferences: old, planner: { ...s.data.planner, activityMode } })) {
+            s.preferenceStage = undefined; s.preferenceDescription = old.setup?.description; s.preferenceGradeGuidance = old.setup?.gradeGuidance;
+          }
+        });
+      }
+    }
     else if (action === "raw") s.modal = { type: "raw", id };
     else if (action === "field-evidence" && item) {
       const evidence = item.fieldEvidence?.[Number(target.dataset.evidence)];
@@ -458,6 +593,16 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     else if (action === "ack-raw" || action === "defer-raw") { const raw = s.data.rawMessages.find(r => r.id === id); if (raw) { if (action === "ack-raw") raw.attention = raw.attention === "open" ? "acknowledged" : "open"; else raw.snoozedUntil = new Date(Date.now() + 3600000).toISOString(); persist(); } }
     else if (action === "more" && item) { s.data.feedback.push({ id: crypto.randomUUID(), itemId: id, type: "more", at: new Date().toISOString() }); persist(); toast("A little more of what you like."); }
     else if (action === "undo-feedback") { s.data.feedback = s.data.feedback.filter(f => f.id !== id); persist(); }
+    else if (action === "import-grades" && s.data.preferences.setup?.gradeGuidance) s.modal = { type: "grade-import", text: "", preview: null, error: "" };
+    else if (action === "grade-import-back" && s.modal?.type === "grade-import") s.modal.preview = null;
+    else if (action === "save-imported-grades" && s.modal?.type === "grade-import" && s.modal.preview && s.data.preferences.setup?.gradeGuidance) {
+      const previous = s.data.gradeBook;
+      if (saveChange({ ...s.data, gradeBook: s.modal.preview })) {
+        s.modal = null;
+        toast("Grades imported into the local calculator.", () => { saveChange({ ...s.data, gradeBook: previous }); });
+      }
+      else s.modal.error = "The imported grades could not be saved.";
+    }
     else if (action === "grade-add") { s.data.gradeBook.entries.push({ id: crypto.randomUUID(), name: "New assessment", weight: null, actual: null }); persist(); }
     else if (action === "grade-remove") { s.data.gradeBook.entries = s.data.gradeBook.entries.filter(e => e.id !== id); persist(); }
     if (!hadModal && s.modal) modalOpener = { action, id: target.dataset.id, date: target.dataset.date, view: target.dataset.view, source: target.dataset.source };
@@ -467,7 +612,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
       quote?.focus();
       quote?.scrollIntoView?.({ block: "center" });
     }
-    if (["scenario-answer", "scenario-step", "scenario-edit"].includes(action || "")) root.querySelector<HTMLElement>("#choice-title")?.focus({ preventScroll: true });
+    if (["scenario-answer", "scenario-step", "scenario-edit", "edit-preference-description"].includes(action || "")) root.querySelector<HTMLElement>("#choice-title, #preference-setup-title")?.focus({ preventScroll: true });
     if (action === "assistant-toggle" && s.assistantOpen) root.querySelector<HTMLElement>("#assistant-input")?.focus();
     if (action === "activity-mode") root.querySelector<HTMLElement>(`.mode-button[data-mode="${s.data.planner.activityMode}"]`)?.focus({ preventScroll: true });
     if (action === "navigate") root.querySelector(".page-content")?.classList.add("view-enter");
@@ -491,7 +636,8 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     else if (t.id === "assistant-input") s.assistantText = t.value;
     else if (t.dataset.draftIndex !== undefined && s.assistantDrafts) { const e = s.assistantDrafts[Number(t.dataset.draftIndex)]; if (e && ["title", "date", "time"].includes(t.dataset.draftField || "")) (e as unknown as Record<string, unknown>)[t.dataset.draftField!] = t.value || (t.dataset.draftField === "time" ? null : ""); }
     else if (t.dataset.itemField) updateItemField(t);
-    else if (t.id === "balance-slider") { s.data.preferences.learning = Math.max(0, Math.min(100, Number(t.value))); root.querySelector("#learning-value")!.textContent = `${s.data.preferences.learning}%`; root.querySelector("#life-value")!.textContent = `${100 - s.data.preferences.learning}%`; t.style.setProperty("--balance", `${s.data.preferences.learning}%`); t.setAttribute("aria-valuetext", `${s.data.preferences.learning}% learning, ${100 - s.data.preferences.learning}% life`); }
+    else if (t.id === "preference-description") s.preferenceDescription = t.value;
+    else if (t.id === "grade-csv-text" && s.modal?.type === "grade-import") s.modal.text = t.value;
     else if (s.modal?.type === "import" && t.closest("#import-form")) { const m = s.modal; if (["text", "sourceName", "sourceUrl", "course", "section", "publishedLocal", "sourceTimezone"].includes(t.name)) (m.form as unknown as Record<string, unknown>)[t.name] = t.value || (["text", "sourceName"].includes(t.name) ? "" : null); if (t.name === "sourceMessageId") m.sourceMessageId = t.value; if (t.name === "sourceVersion") m.sourceVersion = t.value; }
     else if (t.dataset.gradeField) { const book = s.data.gradeBook; const row = book.entries.find(e => e.id === t.dataset.gradeRow); const field = t.dataset.gradeField;
       if (row && field === "name") row.name = t.value; else if (row && field === "assumed") book.assumptions[row.id] = t.value === "" ? null : Number(t.value); else if (row && (field === "weight" || field === "actual")) row[field] = t.value === "" ? null : Number(t.value); else if (field === "course") book.course = t.value; else if (field === "targetTotal") book.targetTotal = t.value === "" ? null : Number(t.value);
@@ -502,8 +648,26 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     if (t.id === "remember-conflict" && s.modal?.type === "schedule-conflict") { s.modal.remember = t.checked; return; }
     if (t.id === "personal-repeat") { const days = root.querySelector<HTMLElement>(".repeat-days"); if (days) days.hidden = t.value !== "weekly"; return; }
     if (t.id === "assistant-use-ai") { s.assistantUseAI = t.checked && s.aiConfigured; return; }
-    if (t.id === "voice-language") { s.voiceLang = t.value; stopVoice(); }
-    else if (t.id === "balance-slider") persist();
+    if (t.id === "voice-language" || t.id === "preferences-voice-language") { s.voiceLang = t.value; stopVoice(); }
+    else if (t.id === "setup-grade-guidance") { s.preferenceGradeGuidance = t.checked; return; }
+    else if (t.id === "setup-use-ai") { s.preferenceUseAI = t.checked; return; }
+    else if (t.id === "grade-guidance" && s.data.preferences.setup) {
+      const preferences = { ...s.data.preferences, setup: { ...s.data.preferences.setup, gradeGuidance: t.checked } };
+      if (saveChange({ ...s.data, preferences })) s.preferenceGradeGuidance = t.checked;
+    }
+    else if (t.id === "grade-csv-file" && t.files?.[0] && s.modal?.type === "grade-import") {
+      const modal = s.modal;
+      const file = t.files[0];
+      if (!/\.csv$/i.test(file.name) || file.size > MAX_GRADE_CSV_CHARS) modal.error = "Choose a .csv file under 24 KB.";
+      else {
+        try {
+          const text = await file.text();
+          if (disposed || s.modal !== modal) return;
+          modal.text = text;
+          modal.error = "";
+        } catch { modal.error = "The file could not be read. You can paste the CSV instead."; }
+      }
+    }
     else if (t.id === "hide-examples") { s.hideExamples = t.checked; s.data.planner.hideExamples = t.checked; persist(); }
     else if (t.id === "course-filter") { s.courseFilter = t.value; s.selectedCalendar = []; }
     else if (t.id === "calendar-type") {
@@ -556,6 +720,15 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
   }
   async function onSubmit(event: Event) {
     const form = event.target as HTMLFormElement;
+    if (form.id === "preference-description-form" && s.view === "preferences") { event.preventDefault(); void continuePreferences(form); return; }
+    if (form.id === "grade-csv-form" && s.modal?.type === "grade-import") {
+      event.preventDefault();
+      const modal = s.modal;
+      try { modal.preview = parseGradeCsv(modal.text); modal.error = ""; }
+      catch (error) { modal.error = error instanceof Error ? error.message : "Check the grade CSV."; }
+      render();
+      return;
+    }
     if (form.id === "assistant-form") { event.preventDefault(); void sendAssistant(s.assistantText || ""); return; }
     if (form.id === "personal-form" && s.modal?.type === "personal") {
       event.preventDefault(); const m = s.modal; const f = new FormData(form); const text = (key: string) => String(f.get(key) || "").trim();
@@ -612,8 +785,9 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     else if (event.key === "/" && !s.modal && !["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) { const search = root.querySelector<HTMLInputElement>("#campus-search"); if (search) { event.preventDefault(); search.focus(); } }
   }
   function onHashChange() {
-    const view = initialView[window.location.hash] || workspaceView;
+    const view = accessibleView(initialView[window.location.hash] || workspaceView, s.data);
     if (view === s.view) return;
+    if (view !== "preferences") leavePreferences();
     s.view = view; s.query = ""; s.filter = "all"; s.calendarDay = null; s.mobileNav = false; render();
   }
   root.addEventListener("click", onClick); root.addEventListener("input", onInput); root.addEventListener("change", onChange); root.addEventListener("submit", onSubmit); root.addEventListener("cancel", onCancel, true); document.addEventListener("keydown", onKey);
@@ -621,5 +795,5 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
   const clock = setInterval(() => { s.now = new Date(); if (!s.modal && !s.listening && !root.querySelector(".workspace-menu[open]") && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName || "")) render(); }, 60000);
   if (!repository.warning) persist(); render();
   if (!sourceDemo) transport.status(statusRequest.signal).then(status => { if (disposed) return; s.aiConfigured = status?.aiConfigured === true; if (!s.modal) render(); }).catch(() => {});
-  return () => { disposed = true; request?.abort(); adviceRequest?.abort(); statusRequest.abort(); stopVoice(); clearInterval(clock); for (const timer of timers) clearTimeout(timer); for (const url of objectURLs) URL.revokeObjectURL(url); root.removeEventListener("click", onClick); root.removeEventListener("input", onInput); root.removeEventListener("change", onChange); root.removeEventListener("submit", onSubmit); root.removeEventListener("cancel", onCancel, true); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", onHashChange); };
+  return () => { disposed = true; request?.abort(); adviceRequest?.abort(); preferenceRequest?.abort(); statusRequest.abort(); stopVoice(); clearInterval(clock); for (const timer of timers) clearTimeout(timer); for (const url of objectURLs) URL.revokeObjectURL(url); root.removeEventListener("click", onClick); root.removeEventListener("input", onInput); root.removeEventListener("change", onChange); root.removeEventListener("submit", onSubmit); root.removeEventListener("cancel", onCancel, true); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", onHashChange); };
 }

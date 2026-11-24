@@ -525,3 +525,28 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .source-mail-filter details p{margin-top:7px;overflow-wrap:anywhere}
 .mail-filter-results{display:grid;gap:8px;padding:0;margin:12px 0;list-style:none}
 .mail-filter-results li{display:grid;gap:3px;padding:9px 11px;background:#fff;border-radius:6px;font-size:12px}
+
+.preference-setup{padding:24px;margin-bottom:16px;color:#213c5b}
+.preference-setup h2{font-size:clamp(21px,3vw,30px);font-weight:600;color:#0a294c;line-height:1.22;margin:0 0 15px}
+.setup-step{font-size:12px;color:#536681;margin-bottom:8px}
+.preference-setup form>label{display:block;margin:0 0 7px;font-size:14px}
+.preference-setup textarea{display:block;width:100%;min-height:120px;resize:vertical;padding:12px;border:1px solid #c4d3e6;border-radius:8px;background:#fff;color:#123052;font-size:15px;line-height:1.5}
+.setup-input-tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0}
+.setup-voice-language{display:flex;gap:6px;align-items:center;font-size:12px}
+.setup-voice-language select{border:1px solid #c4d3e6;border-radius:6px;padding:5px 8px;color:#153a61;background:white}
+.setup-note{font-size:12px;color:#536681}
+.preference-setup .setup-check{display:flex;align-items:flex-start;gap:10px;font-size:14px;margin:16px 0}
+.setup-check input{margin-top:4px;accent-color:#173b64}
+.setup-check small{display:block;font-size:12px;line-height:1.4;color:#536681;margin-top:4px}
+.setup-prompts p,.setup-prompts ul{margin:0 0 10px;padding:0 15px 0 20px;color:#334c68;font-size:14px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.setup-prompts ul{list-style:disc;margin-left:16px}
+.setup-prompts small{display:block;margin:0 15px 12px;color:#536681}
+.setup-summary{font-size:16px;margin-bottom:12px}
+.setup-interest-summary{display:flex;flex-wrap:wrap;gap:7px;list-style:none;padding:0;margin:12px 0}
+.setup-interest-summary li{background:#edf3fa;border-radius:6px;padding:6px 9px;font-size:12px}
+.preference-setup form>.button{margin-top:12px}
+@media(max-width:540px){.preference-setup{padding:18px}}
+
+.grade-import-preview{display:grid;gap:8px;list-style:none;padding:0;margin:12px 0}
+.grade-import-preview li{display:grid;gap:3px;background:#f2f6fc;border-radius:7px;padding:9px 12px}
+.grade-import-preview span{font-size:12px;color:#52647d}

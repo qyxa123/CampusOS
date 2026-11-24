@@ -1,4 +1,4 @@
-import type { AppData, CampusItem, FieldEvidence, Filter, ImportInput, PersonalEvent, View } from "../lib/types.ts";
+import type { AppData, CampusItem, FieldEvidence, Filter, GradeBook, ImportInput, PersonalEvent, View } from "../lib/types.ts";
 import type { ReconcileResult, SimulationScenario } from "../lib/reconciliation.ts";
 import type { CalendarEntry } from "../lib/calendar.ts";
 import type { AdviceSource } from "../lib/advice.ts";
@@ -15,7 +15,7 @@ export interface ImportModal {
   warnings: string[]; mode: "local" | "ai"; example: boolean;
   rawId: string | null; sourceMessageId: string; sourceVersion: string; previousVersionId: string | null;
 }
-export type Modal = ImportModal | { type: "detail"; id: string } | { type: "raw"; id: string; evidence?: FieldEvidence; returnId?: string } | { type: "edit"; item: CampusItem; error: string } | { type: "ics"; text: string; entries: CalendarEntry[] } | { type: "source"; name: string } | { type: "source-sample"; preview: SourceSamplePreview; error?: string } | { type: "personal"; event: PersonalEvent; error: string } | { type: "rsvp"; id: string } | { type: "schedule-conflict"; id: string; remember: boolean } | { type: "reset" } | null;
+export type Modal = ImportModal | { type: "detail"; id: string } | { type: "raw"; id: string; evidence?: FieldEvidence; returnId?: string } | { type: "edit"; item: CampusItem; error: string } | { type: "ics"; text: string; entries: CalendarEntry[] } | { type: "grade-import"; text: string; preview: GradeBook | null; error: string } | { type: "source"; name: string } | { type: "source-sample"; preview: SourceSamplePreview; error?: string } | { type: "personal"; event: PersonalEvent; error: string } | { type: "rsvp"; id: string } | { type: "schedule-conflict"; id: string; remember: boolean } | { type: "reset" } | null;
 export interface UIState {
   data: AppData; view: View; filter: Filter; query: string; hideExamples: boolean;
   sampleMode?: boolean;
@@ -27,7 +27,13 @@ export interface UIState {
   calendarOffset?: number; calendarDay?: string | null; taskFilter?: "all" | "homework" | "exam";
   activityId?: string;
   preferenceStep?: number;
+  preferenceStage?: "describe" | "choices" | "summary";
+  preferenceDescription?: string;
+  preferenceGradeGuidance?: boolean;
+  preferenceBusy?: boolean;
+  preferenceUseAI?: boolean;
+  preferenceError?: string;
   assistantOpen?: boolean; assistantText?: string; assistantMessages?: AssistantMessage[];
   assistantUseAI?: boolean; assistantBusy?: boolean;
-  assistantDrafts?: PersonalEvent[]; voiceSupported?: boolean; listening?: boolean; voiceLang?: string;
+  assistantDrafts?: PersonalEvent[]; voiceSupported?: boolean; listening?: boolean; voiceLang?: string; voiceTarget?: "assistant" | "preferences";
 }

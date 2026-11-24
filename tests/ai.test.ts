@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { extractAI } from "../src/server/ai/extract.ts";
-import { adviceHandler, processNotice } from "../src/server/api.ts";
+import { adviceHandler, preferenceHandler, processNotice } from "../src/server/api.ts";
 import { buildAdviceInput } from "../src/lib/advice.ts";
 import { createStudentExample } from "../src/lib/student-example.ts";
 
@@ -100,4 +100,27 @@ test("AI-only importance survives and empty or failed AI uses local cancellation
       assert.equal(result.items[0].originalText, cancelled.text);
     });
   }
+});
+
+test("the optional preference endpoint sends only the description, with a strict response", async () => {
+  const output = (value: unknown) => ({ output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(value) }] }] });
+  const request = (origin = "http://localhost:3000") => new Request("http://localhost:3000/api/preferences", {
+    method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ description: "I'd spend most of my time studying and join a photography club.", gradeBook: { actual: 91 } })
+  });
+  const proposal = { learning: 70, interests: ["Arts", "Community"] };
+  await withMock(output(proposal), async calls => {
+    assert.equal((await preferenceHandler(request("https://example.com"))).status, 403);
+    const response = await preferenceHandler(request());
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), proposal);
+    assert.equal(calls.length, 1);
+    const body = JSON.parse(calls[0].body!);
+    assert.deepEqual(Object.keys(JSON.parse(body.input)), ["description"]);
+    assert.equal(body.store, false);
+    assert.equal(body.text.format.strict, true);
+  });
+  await withMock(output({ learning: 101, interests: [] }), async () => {
+    assert.equal((await preferenceHandler(request())).status, 502);
+  });
 });

@@ -48,7 +48,7 @@ export function coursework(s: UIState, full = false): string {
   const items = all.filter(i => filter === "all" || (filter === "exam" ? ["exam", "quiz"].includes(i.academicType || "") : i.academicType === "homework"));
   return `<section class="coursework-section" aria-labelledby="coursework-title"><div class="section-heading"><h2 id="coursework-title">Coursework</h2>${!full ? action("navigate", `View all ${icon("chevron", 14)}`, "text-button section-link", 'data-view="academics"') : ""}</div>
     <div class="panel coursework-panel">${nextExam ? `<div class="exam-reminder">${icon("bell", 17)}<div>${action("detail", esc(nextExam.title), "exam-title", `data-id="${esc(nextExam.id)}" aria-label="View upcoming exam"`)}${example(nextExam.mode === "example", true)}</div><span class="exam-countdown">${daysAway((nextExam.date || nextExam.deadline)!, s.now) === 0 ? "Today" : `In ${daysAway((nextExam.date || nextExam.deadline)!, s.now)} days`}</span></div>` : ""}
-    ${full ? `<div class="task-toolbar">${courseFilter(s)}<div class="task-tabs" role="group" aria-label="Filter coursework">${([["all", "All tasks"], ["homework", "Assignments"], ["exam", "Exams & quizzes"]] as const).map(([key, label]) => action("task-filter", label, `task-tab ${filter === key ? "active" : ""}`, `data-filter="${key}" aria-pressed="${filter === key}"`)).join("")}</div>${action("navigate", "Grade what-if", "button secondary", 'data-view="grades"')}</div>` : ""}
+    ${full ? `<div class="task-toolbar">${courseFilter(s)}<div class="task-tabs" role="group" aria-label="Filter coursework">${([["all", "All tasks"], ["homework", "Assignments"], ["exam", "Exams & quizzes"]] as const).map(([key, label]) => action("task-filter", label, `task-tab ${filter === key ? "active" : ""}`, `data-filter="${key}" aria-pressed="${filter === key}"`)).join("")}</div></div>` : ""}
     <div class="task-list">${items.slice(0, full ? 100 : 4).map(i => {
       const overdue = isOverdue(i, s.now);
       const date = i.deadline || i.date; const time = i.deadline ? i.deadlineTime : i.time;
@@ -118,6 +118,7 @@ function assistantPlans(drafts: PersonalEvent[]): string {
 }
 
 export function assistant(s: UIState): string {
+  const listening = s.voiceTarget === "assistant" && s.listening;
   const launcher = action("assistant-toggle", icon(s.assistantOpen ? "x" : "sparkle", 23), "assistant-launcher",
     `aria-label="${s.assistantOpen ? "Minimize" : "Open"} planning assistant" title="Compass · ⌘ J" aria-expanded="${Boolean(s.assistantOpen)}"`);
   if (!s.assistantOpen) return `<div class="assistant-shell">${launcher}</div>`;
@@ -140,11 +141,11 @@ export function assistant(s: UIState): string {
     <form id="assistant-form"><label class="visually-hidden" for="assistant-input">Ask about your schedule or add a plan</label>
       <textarea id="assistant-input" placeholder="Ask Compass…" rows="2" maxlength="2000">${esc(s.assistantText || "")}</textarea>
       <div class="assistant-composer-tools">
-        ${action("assistant-voice", icon(s.listening ? "x" : "mic", 18), `icon-button voice-button ${s.listening ? "listening" : ""}`,
-          `aria-label="${s.listening ? "Stop voice input" : s.voiceSupported ? "Start browser voice input" : "Voice input unavailable in this browser"}" ${s.voiceSupported ? "" : "disabled"}`)}
+        ${action("assistant-voice", icon(listening ? "x" : "mic", 18), `icon-button voice-button ${listening ? "listening" : ""}`,
+          `aria-label="${listening ? "Stop voice input" : s.voiceSupported ? "Start browser voice input" : "Voice input unavailable in this browser"}" ${s.voiceSupported ? "" : "disabled"}`)}
         <select id="voice-language" aria-label="Voice input language"><option value="zh-CN" ${s.voiceLang !== "en-US" ? "selected" : ""}>中文</option>
         <option value="en-US" ${s.voiceLang === "en-US" ? "selected" : ""}>EN</option></select>
-        <span class="voice-status">${s.listening ? "Voice may be processed online by your browser." : ""}</span>
+        <span class="voice-status">${listening ? "Voice may be processed online by your browser." : ""}</span>
         <button class="assistant-send" type="submit" aria-label="Send to Compass" ${s.assistantBusy ? "disabled" : ""}>${icon("send", 17)}</button>
       </div>
     </form>${modeControl}

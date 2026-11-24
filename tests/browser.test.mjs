@@ -124,11 +124,7 @@ test("desktop confirms the sourced Quiz change, reloads, filters Calendar and do
     assert.match(await page.locator(".attention-panel").innerText(), /rescheduled/i);
     await nav(page, "Coursework").click();
     assert.match(await page.locator(".task-list").innerText(), /DEMO 101 · Section 001[\s\S]*Quiz 3[\s\S]*Dec 11[\s\S]*7 PM/);
-    await page.getByRole("button", { name: "Grade what-if", exact: true }).click();
-    assert.match(await page.locator("#grade-result").innerText(), /90\.00%/);
-    await page.locator("#grade-target").fill("94");
-    assert.match(await page.locator("#grade-result").innerText(), /110\.00%/);
-    assert.equal(await page.locator("#grade-actual-completed").inputValue(), "90");
+    assert.equal(await page.getByRole("button", { name: /Grade What-if/i }).count(), 0);
 
     await nav(page, "Calendar").click();
     await page.locator("#course-filter").selectOption("DEMO 101");
@@ -315,5 +311,52 @@ test("the offline source demo keeps its filter preview usable at mobile width", 
     assert.match(await page.locator('[data-source-card="gmail"]').innerText(), /Sample saved/);
     await page.reload();
     await page.getByText("Sample saved", { exact: true }).waitFor();
+  } finally { await page.close(); }
+});
+
+test("typing and browser voice initialize preferences, then opt-in grade import powers What-if", { timeout: 40_000 }, async () => {
+  const page = await openPage({ viewport: { width: 1280, height: 900 } }, "/#grades");
+  try {
+    await page.addInitScript(() => {
+      class FixtureVoice {
+        start() {
+          queueMicrotask(() => {
+            this.onresult?.({ results: [[{ transcript: "我想参加摄影社团" }]] });
+            this.onend?.();
+          });
+        }
+        abort() {}
+      }
+      Object.defineProperty(window, "SpeechRecognition", { value: FixtureVoice, configurable: true });
+    });
+    await page.reload();
+    await page.getByRole("heading", { name: "Preferences", exact: true }).waitFor();
+    assert.equal(await page.locator('input[type="range"]').count(), 0);
+    await page.getByRole("textbox", { name: /Describe a week/ }).fill("学业占 70%，生活 30%。希望 GPA 3.6。");
+    await page.getByRole("button", { name: "Speak your answer" }).click();
+    await page.waitForFunction(() => document.querySelector("#preference-description").value.includes("摄影社团"));
+    await page.getByRole("button", { name: /Continue to quick choices/ }).click();
+    for (let index = 0; index < 5; index++) await page.getByRole("button", { name: "Depends", exact: true }).click();
+    assert.match(await page.locator(".setup-summary").innerText(), /coursework · GPA goal 3.6/);
+    assert.match(await page.getByRole("list", { name: "Interests" }).innerText(), /Arts/);
+    assert.equal(await page.getByRole("button", { name: /Open Grade What-if/ }).count(), 0);
+    await page.getByRole("checkbox", { name: /Use my grades for guidance/ }).check();
+    await page.getByRole("button", { name: /Open Grade What-if/ }).click();
+    await page.getByRole("button", { name: "Import grade CSV" }).click();
+    await page.locator("#grade-csv-file").setInputFiles({
+      name: "fictional-grades.csv", mimeType: "text/csv", buffer: Buffer.from("assessment,weight,actual\nCompleted work,80,90\nFinal exam,20,")
+    });
+    await page.waitForFunction(() => document.querySelector("#grade-csv-text").value.includes("Completed work"));
+    await page.getByRole("button", { name: "Review grades" }).click();
+    assert.match(await page.locator(".grade-import-preview").innerText(), /90% actual/);
+    await page.getByRole("button", { name: "Use these grades" }).click();
+    await page.locator("#grade-target").fill("90");
+    assert.match(await page.locator("#grade-result").innerText(), /90\.00%/);
+    await page.locator("#grade-target").fill("94");
+    assert.match(await page.locator("#grade-result").innerText(), /110\.00%/);
+    assert.equal(await page.locator("#grade-actual-imported-grade-1").inputValue(), "90");
+    await page.reload();
+    await page.locator("#grade-result").waitFor();
+    assert.match(await page.locator("#grade-result").innerText(), /110\.00%/);
   } finally { await page.close(); }
 });

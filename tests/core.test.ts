@@ -31,7 +31,7 @@ test("time parsing handles noon and midnight without inventing a time", () => {
   assert.equal(parseTime("6:99 PM"), null); assert.equal(parseTime(undefined), null);
   assert.equal(prettyTime("00:00"), "12 AM");
 });
-test("the balance slider changes ranking when urgency and interests are equal", () => {
+test("preference emphasis changes ranking when urgency and interests are equal", () => {
   const learning = make({ id: "learn", category: "learning" }); const life = make({ id: "life", category: "life" });
   assert.equal(rankItems([learning, life], { learning: 100, interests: [] }, now)[0].item.id, "learn");
   assert.equal(rankItems([learning, life], { learning: 0, interests: [] }, now)[0].item.id, "life");

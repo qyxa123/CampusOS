@@ -255,3 +255,18 @@ normal workspace. No extract/advice or external requests were made during
 that demo. The offline file passed the same Gmail preview and save
 interaction at 390 × 844. The run passed 65 core/API, 29 DOM and six Chrome
 scenarios, plus typecheck and the production build.
+
+## Guided preferences and opt-in grade planning
+
+The preference description now precedes five quick choices. Core tests
+checked English and Chinese proportions, GPA goals, interest detection and
+stored setups. DOM tests verified the absence of the slider, persisted
+choices, changes to recommendation order and reset/undo. A mocked model
+request contained only the description and used a validated response.
+The Chrome test exercised a mocked browser speech callback, the opt-in
+grade entry, a local CSV upload and a What-if calculation that preserved
+actual scores after reload. A real microphone and live model remain
+unverified.
+
+The run passed 69 core/API, 29 DOM and seven Chrome scenarios. Typecheck,
+offline packaging and the production build passed.

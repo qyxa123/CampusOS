@@ -8,7 +8,7 @@ import { icon } from "./icons.ts";
 import { esc as escapeHTML, action } from "./html.ts";
 import { activityPage, noticesPage, gradesPage, profilePanel, itemFields, itemExtra, phaseModal, dashboard, calendarPage, simulationPanel } from "./phase1.ts";
 import { assistant, calendarBoard, coursework, activityDeck, plannerModal } from "./planner-ui.ts";
-import { preferenceQuiz } from "./preference-quiz.ts";
+import { preferenceSetup, preferenceStage } from "./preference-setup.ts";
 import { isCurrentNotice } from "../lib/notice-changes.ts";
 import { sourceModal, sources } from "./source-ui.ts";
 import { fieldEvidencePanel } from "./field-evidence.ts";
@@ -25,21 +25,19 @@ export function visibleItems(s: UIState): RankedItem[] {
   return ranked.filter(({ item: i }) => (s.filter === "all" || (s.filter === "deadline" ? Boolean(i.deadline) : i.category === s.filter)) && (!q || [i.title, i.summary, i.sourceName, i.location || "", ...i.interests].join(" ").toLocaleLowerCase().includes(q)));
 }
 
-function balance(s: UIState): string {
-  const learning = s.data.preferences.learning;
+function recommendationSettings(s: UIState): string {
   const interestIcons: Record<string, string> = { Engineering: "tools", "AI & tech": "sparkle", Research: "research", Career: "briefcase", Sports: "sports", Arts: "palette", Community: "people" };
   return `<section class="panel preference-panel" aria-label="Recommendation preferences">
     <section class="preference-section" aria-labelledby="interests-title"><h2 id="interests-title">Your interests</h2><p>Choose what you’d like to see more of.</p><div class="preference-interests" role="group" aria-label="Interests">${INTERESTS.map((i, n) => {
       const selected = s.data.preferences.interests.includes(i);
       return action("interest", `${icon(interestIcons[i], 17)}<span>${esc(i)}</span><span class="interest-selection">${icon(selected ? "check" : "plus", 13)}</span>`, `preference-interest ${selected ? "selected" : ""}`, `id="preference-interest-${n}" data-value="${esc(i)}" aria-pressed="${selected}"`);
     }).join("")}</div></section>
-    <section class="preference-section preference-mix" aria-labelledby="mix-title"><h2 id="mix-title">Learning & life</h2><p>Adjust the mix of your recommendations.</p><div class="preference-mix-labels"><span>${icon("leaf", 17)} Life <b id="life-value">${100 - learning}%</b></span><span>${icon("cap", 18)} Learning <b id="learning-value">${learning}%</b></span></div><label class="visually-hidden" for="balance-slider">Learning balance</label><input id="balance-slider" class="preference-slider" type="range" min="0" max="100" step="5" value="${learning}" aria-valuetext="${learning}% learning, ${100 - learning}% life" style="--balance:${learning}%" /><p class="preference-protection">${icon("info", 14)} Upcoming deadlines stay visible at every balance.</p></section>
     <section class="preference-section preference-view" aria-labelledby="activity-view-title"><div><h2 id="activity-view-title">Activity view</h2><p>How you prefer to browse.</p></div><div class="preference-view-choices" role="group" aria-label="Preferred activity view">${([['focus', 'focus', 'One at a time'], ['grid', 'grid', 'Six cards']] as const).map(([mode, glyph, label]) => action("activity-mode", `${icon(glyph, 18)}<span>${label}</span>`, `preference-view-choice mode-button ${s.data.planner.activityMode === mode || mode === "focus" && !s.data.planner.activityMode ? "active" : ""}`, `data-mode="${mode}" aria-pressed="${s.data.planner.activityMode === mode || mode === "focus" && !s.data.planner.activityMode}"`)).join("")}</div></section>
   </section>`;
 }
 function sidebar(s: UIState): string {
   const primary: [View, string, string][] = [["today", "home", "Dashboard"], ["calendar", "calendar", "Calendar"], ["academics", "book", "Coursework"], ["activities", "people", "Activity"]];
-  const secondary: [View, string, string][] = [["notices", "file", "All notices"], ["updates", "globe", "Campus updates"], ["saved", "bookmark", "Saved"], ["sources", "layers", "Sources"], ["grades", "cap", "Grade what-if"], ["discover", "compass", "Discover"]];
+  const secondary: [View, string, string][] = [["notices", "file", "All notices"], ["updates", "globe", "Campus updates"], ["saved", "bookmark", "Saved"], ["sources", "layers", "Sources"], ["discover", "compass", "Discover"]];
   const links = (items: [View, string, string][]) => items.map(([v, i, label]) => action("navigate", `${icon(i, 19)}<span class="nav-text">${label}</span>`, `nav-link ${s.view === v ? "active" : ""}`, `data-view="${v}" aria-label="${label}" title="${label}" ${s.view === v ? 'aria-current="page"' : ""}`)).join("");
   return `${s.mobileNav ? action("mobile-menu", "", "sidebar-backdrop", 'aria-label="Close navigation overlay"') : ""}<aside class="sidebar ${s.mobileNav ? "is-open" : ""}"><div class="brand-row"><a class="brand" href="#today" aria-label="Campus Compass home"><span class="brand-mark">${icon("compass", 26)}</span><span class="brand-text">campus<br><strong>compass<span>.</span></strong></span></a>${action("sidebar-toggle", icon("panel", 17), "icon-button sidebar-toggle", `aria-label="${s.data.planner?.collapsed ? "Expand" : "Collapse"} sidebar" aria-expanded="${!s.data.planner?.collapsed}"`)}${action("mobile-menu", icon("x", 18), "icon-button mobile-nav-close", 'aria-label="Close navigation"')}</div>
     <nav class="primary-nav" aria-label="Main navigation">${links(primary)}</nav>
@@ -84,7 +82,10 @@ function feed(s: UIState): string {
     </section><aside class="right-rail">${comingUp(s)}</aside></div>`;
 }
 function preferences(s: UIState): string {
-  return `<div class="preferences-content">${preferenceQuiz(s)}${balance(s)}${profilePanel(s)}<div class="preferences-footer"><span>${s.storageWritable ? `${icon("check", 14)} Saved automatically` : "Changes are temporary"}</span>${action("reset-preferences", "Reset preferences", "text-button preference-reset")}</div></div>`;
+  const ready = preferenceStage(s) === "summary";
+  return `<div class="preferences-content">${preferenceSetup(s)}
+    ${ready ? recommendationSettings(s) + profilePanel(s) : ""}
+    <div class="preferences-footer"><span>${s.storageWritable ? `${icon("check", 14)} Saved in this browser` : "Changes are temporary"}</span>${action("reset-preferences", "Reset preferences", "text-button preference-reset")}</div></div>`;
 }
 function importDialog(m: ImportModal, s: UIState): string {
   const calendar = isCalendarText(m.form.text);

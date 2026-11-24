@@ -3,6 +3,7 @@ import type { AppData, CampusItem, ImportInput, Preferences, RawMessage } from "
 import { matchingCampusInstant, validDay, validTime } from "./dates.ts";
 import { defaultGradeBook, validateGradeBook } from "./grades.ts";
 import { normalizePlanner } from "./planner.ts";
+import { readPreferenceSetup } from "./preference-setup.ts";
 import { normalizeChoices } from "./preferences.ts";
 import { mergeFieldEvidence, readFieldEvidence } from "./evidence.ts";
 import { sourceLocalTime, sourceTimezone } from "./source-time.ts";
@@ -17,9 +18,11 @@ export function safeUrl(value: unknown): string | null {
 }
 export function normalizePreferences(input: unknown): Preferences {
   const p = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const setup = readPreferenceSetup(p.setup);
   return {
     learning: typeof p.learning === "number" && Number.isFinite(p.learning) ? Math.min(100, Math.max(0, Math.round(p.learning))) : 50,
     interests: Array.isArray(p.interests) ? INTERESTS.filter(i => (p.interests as unknown[]).includes(i)) : ["Engineering", "AI & tech", "Sports"],
+    ...(setup ? { setup } : {}),
     ...normalizeChoices(p)
   };
 }
