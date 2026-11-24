@@ -36,3 +36,33 @@ test("calendar citations point to source properties and preserve folded lines", 
   assert.equal(item.fieldEvidence?.find(e => e.field === "eventStatus")?.quote, "STATUS:CANCELLED");
   assert(item.fieldEvidence?.every(e => evidenceMatches(e, original.text)));
 });
+
+test("historical source publication anchors relative dates regardless of when the message was imported", () => {
+  const original = { ...input("Quiz 2 will be tomorrow at noon."), course: "DEMO 101", section: "001", publishedLocal: "2026-11-16T08:00", sourceTimezone: "America/New_York" };
+  const [early] = extractLocal(original, new Date("2026-11-23T18:00:00Z"));
+  const [late] = extractLocal(original, new Date("2029-03-11T18:00:00Z"));
+  assert.deepEqual([early.date, early.time, late.date, late.time], ["2026-11-17", "12:00", "2026-11-17", "12:00"]);
+  const raw = newRawMessage(original, [], {}, new Date("2026-11-23T18:00:00Z"));
+  assert.equal(raw.publishedAt, "2026-11-16T13:00:00.000Z");
+  assert.equal(raw.capturedAt, "2026-11-23T18:00:00.000Z");
+  assert.equal(raw.section, "001");
+  const [unknown] = extractLocal({ ...original, publishedLocal: null });
+  assert.deepEqual([unknown.date, unknown.time], [null, null]);
+  assert.equal(unknown.fieldEvidence?.find(e => e.field === "date")?.quote, "tomorrow");
+  assert.equal(extractLocal({ ...original, sourceTimezone: null })[0].date, null);
+});
+
+test("explicit dates preserve date-only precision and timed dates convert across zones and DST safely", () => {
+  const [tokyo] = extractLocal({ ...input("Quiz 1 will be tomorrow at 1 AM."), publishedLocal: "2026-12-04T23:30", sourceTimezone: "Asia/Tokyo" });
+  assert.deepEqual([tokyo.date, tokyo.time], ["2026-12-04", "11:00"]);
+  const [dateOnly] = extractLocal(input("Title: Date-only exam\nDate: 2026-07-01"));
+  assert.deepEqual([dateOnly.date, dateOnly.time], ["2026-07-01", null]);
+  const [ambiguous] = extractLocal(input("Title: Ambiguous exam\nDate: 2026-11-01\nTime: 01:30"));
+  assert.equal(ambiguous.date, "2026-11-01");
+  assert.equal(ambiguous.time, null);
+  assert.equal(ambiguous.fieldEvidence?.find(e => e.field === "time")?.value, null);
+  const [springGap] = extractLocal(input("Title: Spring gap exam\nDate: 2026-03-08\nTime: 02:30"));
+  assert.equal(springGap.time, null);
+  const [named] = extractLocal(input("Quiz 3 is Wednesday, July 1, 2026, at 7 p.m. ET."));
+  assert.deepEqual([named.date, named.time], ["2026-07-01", "19:00"]);
+});

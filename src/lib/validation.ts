@@ -5,6 +5,7 @@ import { defaultGradeBook, validateGradeBook } from "./grades.ts";
 import { normalizePlanner } from "./planner.ts";
 import { normalizeChoices } from "./preferences.ts";
 import { mergeFieldEvidence, readFieldEvidence } from "./evidence.ts";
+import { sourceLocalTime, sourceTimezone } from "./source-time.ts";
 
 export function safeUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -38,10 +39,17 @@ export function validateImport(value: unknown): ImportInput {
   if (!["announcement", "email", "groupme"].includes(String(v.sourceKind))) throw new Error("Choose a supported source type.");
   const sourceUrl = safeUrl(v.sourceUrl);
   if (v.sourceUrl && !sourceUrl) throw new Error("The source link must be a valid http or https URL.");
+  const timezone = sourceTimezone(v.sourceTimezone);
+  if (v.sourceTimezone && !timezone) throw new Error("Enter a source time zone such as America/New_York or UTC.");
+  const publishedLocal = sourceLocalTime(v.publishedLocal);
+  if (v.publishedLocal && !publishedLocal) throw new Error("Check the source publication date and time.");
   return {
     text: v.text, sourceKind: v.sourceKind as ImportInput["sourceKind"],
     sourceName: typeof v.sourceName === "string" && v.sourceName.trim() ? v.sourceName.trim().slice(0, 100) : "Imported notice",
-    sourceUrl, useAI: !calendarFile && v.useAI === true
+    sourceUrl, useAI: !calendarFile && v.useAI === true,
+    course: typeof v.course === "string" ? v.course.trim().slice(0, 100) || null : null,
+    section: typeof v.section === "string" ? v.section.trim().slice(0, 30) || null : null,
+    publishedLocal, sourceTimezone: timezone
   };
 }
 export function validateItem(value: unknown): CampusItem | null {
@@ -63,7 +71,7 @@ export function validateItem(value: unknown): CampusItem | null {
   const item = { ...v, sourceUrl: safeUrl(v.sourceUrl), interests: [...new Set(v.interests)],
     rawMessageIds: Array.isArray(v.rawMessageIds) ? v.rawMessageIds.filter(i => typeof i === "string") : [],
     ...(v.sourceEventId !== undefined ? { sourceEventId: shortText("sourceEventId", 200) } : {}),
-    course: shortText("course", 100), academicType: ["quiz", "exam", "homework", "office_hours", "course_notice"].includes(String(v.academicType)) ? v.academicType : null,
+    course: shortText("course", 100), section: shortText("section", 30), academicType: ["quiz", "exam", "homework", "office_hours", "course_notice"].includes(String(v.academicType)) ? v.academicType : null,
     scope: shortText("scope", 1000), price: shortText("price"), conditions: shortText("conditions", 1000), registrationUrl: safeUrl(v.registrationUrl), previousSchedule: shortText("previousSchedule", 1000),
     endDate: v.endDate || null, endTime: v.endTime || null, aiImportant: v.aiImportant === true,
     reviewState: ["unreviewed", "verified", "conflict"].includes(String(v.reviewState)) ? v.reviewState : "unreviewed",
@@ -91,6 +99,8 @@ export function validateRaw(value: unknown): RawMessage | null {
   return { ...r, sourceUrl: safeUrl(r.sourceUrl), sourceMessageId: typeof r.sourceMessageId === "string" ? r.sourceMessageId : null,
     sourceVersion: typeof r.sourceVersion === "string" ? r.sourceVersion : null, previousVersionId: typeof r.previousVersionId === "string" ? r.previousVersionId : null,
     publishedAt: typeof r.publishedAt === "string" && Number.isFinite(Date.parse(r.publishedAt)) ? r.publishedAt : null,
+    publishedLocal: sourceLocalTime(r.publishedLocal), sourceTimezone: sourceTimezone(r.sourceTimezone),
+    course: typeof r.course === "string" ? r.course.slice(0, 100) : null, section: typeof r.section === "string" ? r.section.slice(0, 30) : null,
     error: typeof r.error === "string" ? r.error : null, example: r.example === true,
     itemIds: r.itemIds.filter(i => typeof i === "string"), attention: r.attention === "acknowledged" ? "acknowledged" : "open",
     snoozedUntil: typeof r.snoozedUntil === "string" && Number.isFinite(Date.parse(r.snoozedUntil)) ? r.snoozedUntil : null };

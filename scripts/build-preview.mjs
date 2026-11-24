@@ -29,7 +29,7 @@ async function visit(path) {
 }
 const mount = await visit(resolve(project, "src/client/mount.ts"));
 const manual = await visit(resolve(project, "src/server/connectors/manual.ts"));
-const bundle = `"use strict";\nconst __campusModules = Object.create(null);\n${ordered.map(k => modules.get(k)).join("\n")}\n__campusModules[${JSON.stringify(mount)}].mountCampusApp(document.getElementById("app"), {\nstatus: async () => ({ aiConfigured: false }),\nextract: async input => ({ items: __campusModules[${JSON.stringify(manual)}].extractLocal(input), mode: "local", warnings: ["Offline rule-based preview. Dates require Date: YYYY-MM-DD or Deadline: YYYY-MM-DD. Review against the original notice."] })\n});`;
+const bundle = `"use strict";\nconst __campusModules = Object.create(null);\n${ordered.map(k => modules.get(k)).join("\n")}\n__campusModules[${JSON.stringify(mount)}].mountCampusApp(document.getElementById("app"), {\nstatus: async () => ({ aiConfigured: false }),\nextract: async input => ({ items: __campusModules[${JSON.stringify(manual)}].extractLocal(input), mode: "local", warnings: ["Offline rule-based extraction. Relative dates use source publication time and time zone."] })\n});`;
 new Script(bundle, { filename: "campus-preview.js" });
 const photo = (await readFile(resolve(project, "public/activity/examples.jpg"))).toString("base64");
 const css = (await readFile(resolve(project, "src/app/globals.css"), "utf8")).replace('@import "tailwindcss";', "").replaceAll("/activity/examples.jpg", `data:image/jpeg;base64,${photo}`);

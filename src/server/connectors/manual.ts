@@ -1,8 +1,8 @@
 import type { CampusItem, ImportInput, Interest } from "../../lib/types.ts";
-import { validDay, validTime } from "../../lib/dates.ts";
 import { safeUrl } from "../../lib/validation.ts";
 import { academicType } from "../../lib/importance.ts";
 import { isUnknownFact, labeledField, noticeBlocks } from "../../lib/evidence.ts";
+import { noticeSchedule, parseNoticeClock } from "../../lib/notice-dates.ts";
 import type { EvidenceField } from "../../lib/types.ts";
 
 const TAG_RULES: [Interest, RegExp][] = [
@@ -15,60 +15,60 @@ const TAG_RULES: [Interest, RegExp][] = [
   ["Community", /community|volunteer|meetup|social|friends|club|社区|社团|志愿|聚会/i]
 ];
 export function parseTime(text: string | undefined): string | null {
-  if (!text) return null;
-  const m = text.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:ET|EST|EDT|Eastern)?$/i);
-  if (!m) return null;
-  if (!m[2] && !m[3]) return null;
-  let h = Number(m[1]); const minutes = Number(m[2] || 0);
-  if (m[3]) { if (h < 1 || h > 12) return null; h = h % 12 + (m[3].toLowerCase() === "pm" ? 12 : 0); }
-  const result = `${String(h).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
-  return validTime(result) ? result : null;
+  return parseNoticeClock(text)?.time || null;
 }
+
 export function extractLocal(input: ImportInput, now = new Date()): CampusItem[] {
   return noticeBlocks(input.text).slice(0, 12).map(({ quote: raw, start }, index) => {
     const lines = raw.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
     const field = (label: string) => labeledField(raw, label)?.value;
-    const title = (field("title|subject|标题|主题") || lines[0] || "Imported notice").slice(0, 160);
+    const type = academicType(raw);
+    const numbered = raw.match(/\b(?:quiz|(?:midterm |final )?exam|midterm|homework|assignment)\s+(?:(?:no\.?|#)\s*)?\d+[a-z]?\b/i)?.[0];
+    const title = (field("title|subject|标题|主题") || numbered || (type === "office_hours" && "Office hours") || lines[0] || "Imported notice").slice(0, 160);
+    const course = field("course|课程")?.slice(0, 100) || input.course || null;
+    const sections = new Set([...raw.matchAll(/\bsection\s*#?\s*(\d[\da-z]*)\b/gi)].map(match => match[1].toUpperCase()));
+    const section = field("section|班级")?.slice(0, 30) || (sections.size === 1 ? [...sections][0] : sections.size ? null : input.section ?? null);
     const content = lines.filter(s => !/^(title|subject|date|time|location|deadline|deadline time|url|link|标题|主题|日期|时间|地点|截止日期)\s*[:：]/i.test(s)).join(" ");
     const interests = TAG_RULES.filter(([, pattern]) => pattern.test(raw)).map(([tag]) => tag);
     const explicitCategory = field("category|分类");
     const life = /^(life|生活)$/i.test(explicitCategory || "") || (!/^(learning|学习)$/i.test(explicitCategory || "") && interests.some(i => ["Sports", "Arts", "Community"].includes(i)) && !interests.some(i => ["Engineering", "AI & tech", "Research", "Career"].includes(i)));
-    const dateText = field("date|日期");
-    const deadlineText = field("deadline|截止日期");
-    const dayFrom = (text: string | undefined) => { const day = text?.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0]; return validDay(day) ? day : null; };
-    const date = dayFrom(dateText);
-    const deadline = dayFrom(deadlineText);
-    const location = field("location|venue|地点");
-    const scope = field("scope|coverage|考试范围|范围");
+    const schedule = noticeSchedule(raw, input, Boolean(type));
+    const date = schedule.date?.value ?? null;
+    const deadline = schedule.deadline?.value ?? null;
+    const find = (pattern: RegExp) => {
+      const match = pattern.exec(raw);
+      return match ? { start: match.index, quote: match[0], value: match[1] || match[0] } : undefined;
+    };
+    const location = labeledField(raw, "location|venue|地点") || (type ? find(/\b(?:the\s+)?(?:room|location|venue)\s+is\s+(?:TBD|TBA|to be (?:announced|determined|confirmed))\b[.!]?/i) || find(/\b(?:in|at)\s+((?:room|lab)\s+[a-z]*\d[\da-z-]*)\b/i) : undefined);
+    const scope = labeledField(raw, "scope|coverage|考试范围|范围") || (type ? find(/\b(?:covers|will cover)\s+([^.!?\n]+)(?=[.!?\n]|$)/i) : undefined);
+    const status = labeledField(raw, "status|状态") || (type ? find(/\b(?:is|are|was|were|has been|have been|will be)\s+(?:now\s+)?(cancelled|canceled)\b/i) || find(/\b(moved|rescheduled|postponed|extended|changed)\s+(?:from|to|until)\b/i) : undefined);
+    const reported = status?.value.toLowerCase() || "";
+    const eventStatus = /^(?:cancelled|canceled|取消)$/.test(reported) ? "cancelled" : /^(?:rescheduled|moved|postponed|extended|changed|改期|延期)$/.test(reported) ? "rescheduled" : "scheduled";
     const item: CampusItem = {
       id: `import-${crypto.randomUUID()}`, title, summary: (content || title).slice(0, 320),
       category: life ? "life" : "learning",
       kind: deadline ? "deadline" : /apply|application|internship|scholarship|招募|申请/.test(raw.toLowerCase()) ? "opportunity" : date ? "event" : "announcement",
-      interests, date, time: date ? parseTime(field("time|时间")) : null,
-      deadline, deadlineTime: deadline ? parseTime(field("deadline time|截止时间")) : null,
-      location: location && !isUnknownFact(location) ? location.slice(0, 200) : null,
+      interests, date, time: schedule.time?.value ?? null,
+      deadline, deadlineTime: schedule.deadlineTime?.value ?? null,
+      location: location && !isUnknownFact(location.value.replace(/^the\s+/i, "")) ? location.value.slice(0, 200) : null,
       sourceKind: input.sourceKind, sourceName: input.sourceName,
       sourceUrl: input.sourceUrl || safeUrl(field("url|link|链接")), originalText: raw.trim(),
-      mode: "local", importedAt: new Date(now.getTime() + index).toISOString()
-      , course: field("course|课程")?.slice(0, 100) || null,
-      academicType: academicType(raw) || (field("course|课程") ? "course_notice" : null),
-      scope: scope && !isUnknownFact(scope) ? scope.slice(0, 1000) : null,
+      mode: "local", importedAt: new Date(now.getTime() + index).toISOString(),
+      course, section, academicType: type || (course ? "course_notice" : null),
+      scope: scope && !isUnknownFact(scope.value) ? scope.value.slice(0, 1000) : null,
       price: field("price|cost|费用|价格") || null,
       conditions: field("conditions|requirements|报名条件|要求") || null,
       registrationUrl: safeUrl(field("registration|register|报名链接")),
-      endDate: dayFrom(field("end date|结束日期")),
-      endTime: parseTime(field("end time|结束时间")),
+      endDate: schedule.endDate?.value ?? null,
+      endTime: schedule.endTime?.value ?? null,
       previousSchedule: field("previous|before|原安排") || null,
-      eventStatus: /^(cancelled|canceled|取消)$/i.test(field("status|状态") || "") ? "cancelled" : /^(rescheduled|moved|改期)$/i.test(field("status|状态") || "") ? "rescheduled" : "scheduled",
+      eventStatus,
       aiImportant: false, reviewState: "unreviewed", completed: false
     };
-    const labels: Record<EvidenceField, string> = { date: "date|日期", time: "time|时间", endDate: "end date|结束日期",
-      endTime: "end time|结束时间", deadline: "deadline|截止日期", deadlineTime: "deadline time|截止时间",
-      location: "location|venue|地点", scope: "scope|coverage|考试范围|范围", eventStatus: "status|状态" };
-    item.fieldEvidence = (Object.keys(labels) as EvidenceField[]).flatMap(key => {
-      const source = labeledField(raw, labels[key]);
-      if (!source || key === "eventStatus" && !/^(?:scheduled|rescheduled|moved|cancelled|canceled|正常|取消|改期)$/i.test(source.value)) return [];
-      return [{ field: key, value: item[key] ?? null, start: start + source.start, quote: source.quote }];
+    const sources = { ...schedule, location, scope, eventStatus: eventStatus !== "scheduled" || /^(scheduled|正常)$/.test(reported) ? status : undefined };
+    item.fieldEvidence = (Object.keys(sources) as EvidenceField[]).flatMap(key => {
+      const source = sources[key];
+      return source ? [{ field: key, value: item[key] ?? null, start: start + source.start, quote: source.quote }] : [];
     });
     return item;
   });

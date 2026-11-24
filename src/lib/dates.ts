@@ -1,12 +1,30 @@
 export const CAMPUS_TIMEZONE = "America/New_York";
 
-export function dayKey(now = new Date()): string {
-  const p = new Intl.DateTimeFormat("en-CA", { timeZone: CAMPUS_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+export function dayKey(now = new Date(), timezone = CAMPUS_TIMEZONE): string {
+  const p = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
   const get = (type: string) => p.find(part => part.type === type)!.value;
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
-export function campusTime(now = new Date()): string {
-  return new Intl.DateTimeFormat("en-GB", { timeZone: CAMPUS_TIMEZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
+export function campusTime(now = new Date(), timezone = CAMPUS_TIMEZONE): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
+}
+
+export function wallTimeToUTC(date: string, time: string, timezone = CAMPUS_TIMEZONE): number {
+  if (!validDay(date) || !validTime(time)) throw new Error("A valid date and time are required.");
+  const target = Date.parse(`${date}T${time}:00Z`);
+  const clock = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+  const wallStamp = (epoch: number) => {
+    const parts = clock.formatToParts(epoch);
+    const value = (type: string) => parts.find(part => part.type === type)!.value;
+    return Date.parse(`${value("year").padStart(4, "0")}-${value("month")}-${value("day")}T${value("hour")}:${value("minute")}:${value("second")}Z`);
+  };
+  const offsets = new Set([-36, -12, 0, 12, 36].map(shift => {
+    const guess = target + shift * 3_600_000;
+    return wallStamp(guess) - guess;
+  }));
+  const candidates = [...offsets].map(offset => target - offset).filter(epoch => wallStamp(epoch) === target);
+  if (candidates.length !== 1) throw new Error(candidates.length ? "This clock time occurs twice at a daylight-saving transition. Confirm an unambiguous time before export." : "This clock time does not exist in this timezone. Correct it before export.");
+  return candidates[0];
 }
 export function addDays(day: string, days: number): string {
   const d = new Date(`${day}T12:00:00Z`);

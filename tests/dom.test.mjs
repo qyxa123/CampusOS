@@ -508,3 +508,28 @@ test("saved field evidence opens the highlighted excerpt and returns to the noti
     assert.match(ui.doc.querySelector("#dialog-title").textContent, /Evidence quiz/);
   } finally { ui.close(); }
 });
+
+test("import and retry display the source publication separately from capture", async () => {
+  const ui = await open();
+  try {
+    ui.click('.page-heading [data-action="import"]');
+    ui.input('[name="sourceName"]', "Course chronology fixture");
+    ui.input('[name="course"]', "DEMO 101");
+    ui.input('[name="section"]', "001");
+    ui.input('[name="publishedLocal"]', "2026-11-16T08:00");
+    ui.input('[name="sourceTimezone"]', "America/New_York");
+    ui.input("#notice-text", "Quiz 2 will be tomorrow at noon.");
+    ui.doc.querySelector("#import-form").dispatchEvent(new ui.dom.window.Event("submit", { bubbles: true, cancelable: true }));
+    await flush();
+    assert.match(ui.doc.querySelector(".preview-items").textContent, /Nov 17.*12 PM/);
+    ui.click('[data-action="confirm-import"]');
+    const raw = ui.data().rawMessages.find(row => row.sourceName === "Course chronology fixture");
+    assert.equal(raw.publishedAt, "2026-11-16T13:00:00.000Z");
+    assert.notEqual(raw.capturedAt, raw.publishedAt);
+    ui.click('[data-view="notices"]');
+    ui.click(`[data-action="raw"][data-id="${raw.id}"]`);
+    assert.match(ui.doc.querySelector("#app-dialog").textContent, /Source publication 2026-11-16 08:00 · America\/New_York/);
+    ui.click('[data-action="retry-raw"]');
+    assert.equal(ui.doc.querySelector('[name="publishedLocal"]').value, "2026-11-16T08:00");
+  } finally { ui.close(); }
+});

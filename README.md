@@ -51,7 +51,7 @@ Bring a microcontroller and an idea you want to try.
 ```
 
 截止事项可使用 `Deadline: YYYY-MM-DD` 和 `Deadline time: 11:59 PM`。
-多个通知之间放一行 `---`。支持对应中文字段：标题、日期、时间、地点、截止日期、截止时间。时间按 America/New_York 处理。自然语言日期或未提供年份的日期在本地模式下保持未知，可在导入前编辑原文补充。
+多个通知之间放一行 `---`。支持对应中文字段：标题、日期、时间、地点、截止日期、截止时间。导入页面的 **Course, section & source publication** 可补充课程、section、发布时间和来源时区。课程通知中的 `tomorrow`、`this Friday` 等相对日期按来源发布时间解析；日期依据不足时会提示核对。界面统一显示美东时间。没有另行标明时区的结构化 `Date` / `Time` 字段按美东时间解释。
 
 `.ics` 为一次性导入，适用于 Canvas 或日历应用下载的文件。一次可读取 100 KB、预览最多 120 条一次性日历事件。原始文件内容保存在 All notices，预览会报出重复规则、无法读取的日期时区和超出预览上限的条目。
 

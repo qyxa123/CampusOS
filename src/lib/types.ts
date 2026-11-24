@@ -26,6 +26,7 @@ export interface CampusItem {
   rawMessageIds?: string[];
   sourceEventId?: string | null;
   course?: string | null;
+  section?: string | null;
   academicType?: AcademicType | null;
   scope?: string | null;
   price?: string | null;
@@ -65,6 +66,8 @@ export interface RawMessage {
   id: string; sourceKind: SourceKind; sourceName: string; sourceUrl: string | null;
   sourceMessageId: string | null; sourceVersion: string | null; previousVersionId: string | null;
   originalText: string; capturedAt: string; publishedAt: string | null;
+  publishedLocal?: string | null; sourceTimezone?: string | null;
+  course?: string | null; section?: string | null;
   status: "saved" | "processing" | "needs_review" | "ready" | "empty" | "failed";
   error: string | null; itemIds: string[]; attachments: AttachmentRecord[];
   example: boolean; attention: "open" | "acknowledged"; snoozedUntil: string | null;
@@ -98,6 +101,10 @@ export interface ImportInput {
   sourceName: string;
   sourceUrl: string | null;
   useAI: boolean;
+  course?: string | null;
+  section?: string | null;
+  publishedLocal?: string | null;
+  sourceTimezone?: string | null;
 }
 export interface ExtractResult { items: CampusItem[]; mode: "local" | "ai"; warnings: string[]; }
 export type View = "today" | "calendar" | "academics" | "activities" | "updates" | "notices" | "grades" | "discover" | "saved" | "sources" | "preferences";

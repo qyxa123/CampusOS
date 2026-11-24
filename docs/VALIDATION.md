@@ -141,3 +141,9 @@ Phase P0-1 passed 51 core/API tests and 25 DOM tests. They cover exact bilingual
 and folded iCalendar excerpts, retention of the saved source version, unknown
 fields, and opening the highlighted location in the original with keyboard
 focus. Changes entered by the user do not inherit a citation for a prior value.
+
+Phase P0-2 passed 53 core/API and 26 DOM tests. Publication time and source zone
+are stored separately from capture time. The same old Quiz notice resolved to
+November 17 at noon when imported on two different dates. Tests verified
+date-only precision, Jakarta-independent Eastern display using a Tokyo source,
+and review for missing publication data and ambiguous DST wall times.

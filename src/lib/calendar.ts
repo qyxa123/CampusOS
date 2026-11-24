@@ -1,5 +1,5 @@
 import type { CampusItem } from "./types.ts";
-import { addDays, CAMPUS_TIMEZONE, validDay, validTime } from "./dates.ts";
+import { addDays, CAMPUS_TIMEZONE, validDay, wallTimeToUTC as resolveWallTime } from "./dates.ts";
 import { safeUrl } from "./validation.ts";
 
 export interface CalendarEntry {
@@ -16,12 +16,14 @@ export function calendarEntries(items: CampusItem[], timezone = CAMPUS_TIMEZONE)
       const date = type === "event" ? item.date : item.deadline;
       if (!date) continue;
       const time = (type === "event" ? item.time : item.deadlineTime) || null;
+      const clockField = type === "event" ? "time" : "deadlineTime";
+      const unresolvedClock = item.fieldEvidence?.some(evidence => evidence.value === null && (evidence.field === clockField || type === "event" && evidence.field === "endTime"));
       const entry: CalendarEntry = { id: `${item.id}:${type}`, itemId: item.id, type,
         title: `${item.mode === "example" ? "[EXAMPLE] " : ""}${type === "deadline" ? "Deadline: " : ""}${item.title}`,
         date, time, endDate: type === "event" ? item.endDate || null : null, endTime: type === "event" ? item.endTime || null : null,
         timezone, location: item.location, url: safeUrl(item.registrationUrl || item.sourceUrl), sourceName: item.sourceName,
         example: item.mode === "example", cancelled: item.eventStatus === "cancelled", revision: item.revision || 0,
-        blocked: item.reviewState === "conflict" ? "Conflicting details: review and confirm this item first." : item.reviewState !== "verified" ? "Review and confirm these details before export." : null };
+        blocked: item.reviewState === "conflict" ? "Conflicting details: review and confirm this item first." : item.reviewState !== "verified" ? "Review and confirm these details before export." : unresolvedClock ? "The original states a clock time that still needs review." : null };
       if (time && !entry.blocked) { try { wallTimeToUTC(date, time, timezone); } catch (error) { entry.blocked = (error as Error).message; } }
       if (entry.endTime && !entry.blocked) {
         try { if (!time || wallTimeToUTC(entry.endDate || date, entry.endTime, timezone) <= wallTimeToUTC(date, time, timezone)) entry.blocked = "The end must be after the start; correct the details."; }
@@ -32,26 +34,7 @@ export function calendarEntries(items: CampusItem[], timezone = CAMPUS_TIMEZONE)
   }
   return out.sort((a, b) => `${a.date}T${a.time || "00:00"}`.localeCompare(`${b.date}T${b.time || "00:00"}`) || a.id.localeCompare(b.id));
 }
-function wallParts(date: Date, timezone: string): number[] {
-  const p = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(date);
-  return ["year", "month", "day", "hour", "minute", "second"].map(k => Number(p.find(v => v.type === k)!.value));
-}
-export function wallTimeToUTC(date: string, time: string, timezone = CAMPUS_TIMEZONE): number {
-  if (!validDay(date) || !validTime(time)) throw new Error("A valid date and time are required.");
-  const [year, month, day] = date.split("-").map(Number); const [hour, minute] = time.split(":").map(Number);
-  const target = Date.UTC(year, month - 1, day, hour, minute);
-  const offsets = new Set<number>();
-  for (const shift of [-36, -12, 0, 12, 36]) {
-    const guess = target + shift * 3_600_000; const [y, m, d, h, n, s] = wallParts(new Date(guess), timezone);
-    offsets.add(Date.UTC(y, m - 1, d, h, n, s) - guess);
-  }
-  const candidates = [...offsets].map(offset => target - offset).filter(t => {
-    const [y, m, d, h, n] = wallParts(new Date(t), timezone);
-    return y === year && m === month && d === day && h === hour && n === minute;
-  });
-  if (candidates.length !== 1) throw new Error(candidates.length ? "This clock time occurs twice at a daylight-saving transition. Confirm an unambiguous time before export." : "This clock time does not exist in this timezone. Correct it before export.");
-  return candidates[0];
-}
+export const wallTimeToUTC = resolveWallTime;
 export function escapeICSText(text: string): string {
   return text.replace(/\\/g, "\\\\").replace(/\r\n|\r|\n/g, "\\n").replace(/;/g, "\\;").replace(/,/g, "\\,");
 }

@@ -64,7 +64,7 @@ export async function extractHandler(request: Request): Promise<Response> {
     const items = input.useAI ? await extractAI(input) : extractLocal(input);
     return json({ items, mode: input.useAI ? "ai" : "local", warnings: input.useAI
       ? ["Review extracted facts against the original notice before adding."]
-      : ["Rule-based extraction: dates require explicit Date: YYYY-MM-DD or Deadline: YYYY-MM-DD fields. Missing details stay unknown."] });
+      : ["Rule-based extraction. Relative dates use source publication time and time zone. Review details against the original."] });
   } catch {
     return json({ error: "Extraction could not finish. Try again using the local extractor; your notice has not been saved." }, 502);
   }
