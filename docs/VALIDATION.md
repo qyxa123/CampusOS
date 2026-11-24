@@ -233,3 +233,12 @@ The live model evaluation awaits an API key. The school source pilot, real
 attachment parsing, browser microphone, and import into Apple Calendar,
 Google Calendar or Outlook remain unverified. The simulated source and RSVP
 checks used only local fixture data.
+
+## Source catalog and isolated sample workspace
+
+The eight platform fixtures produced eight saved originals and seven items.
+The Instagram and GroupMe copies of the design club event shared one item and
+retained both originals. Core and DOM tests verified retry from a saved
+original, replay without duplication, and separate storage for normal and
+demo data. The suite passed 63 core/API and 28 DOM tests. Typecheck and
+offline packaging passed.

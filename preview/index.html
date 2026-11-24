@@ -505,6 +505,18 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .change-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .change-grid .field-evidence dl{grid-template-columns:1fr}
 @media(max-width:540px){.change-grid{grid-template-columns:1fr}.change-grid .field-evidence dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.source-demo-intro,.source-manual{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px;margin:0 0 16px}
+.source-demo-intro h2,.source-manual h2{margin:0 0 6px;font-size:16px;color:#0b2447}
+.source-demo-intro p,.source-manual p{font-size:13px;color:#52647d}
+.source-demo-intro .button,.source-manual .button{white-space:nowrap}
+.source-manual{margin:16px 0}
+.source-demo-actions{display:flex;flex-wrap:wrap;gap:8px}
+.source-demo-exit{text-decoration:underline;white-space:normal}
+.source-sample-list{display:grid;gap:7px;padding:0;margin:12px 0;list-style:none}
+.source-sample-list li{display:grid;grid-template-columns:118px 1fr;gap:12px;border:1px solid #dbe5f3;border-radius:7px;padding:8px 12px;font-size:13px;overflow-wrap:anywhere}
+.source-sample-list li span{color:#536681}
+@media(max-width:540px){.source-demo-intro,.source-manual{align-items:flex-start;flex-direction:column}.source-sample-list li{grid-template-columns:minmax(0,1fr);gap:3px}.source-demo-exit{font-size:10px}}
 </style></head><body><div id="app"><div class="boot">Finding your campus compass…</div></div><script>"use strict";
 const __campusModules = Object.create(null);
 __campusModules["src/lib/dates.ts"] = (() => {
@@ -1940,6 +1952,147 @@ function finishImport(data         , rawId        , candidates              ) {
 
 return { newRawMessage, originalImport, sameOriginal, finishImport };
 })();
+__campusModules["src/lib/source-demo.ts"] = (() => {
+const {  addDays, dayKey  } = __campusModules["src/lib/dates.ts"];
+const {  createDemoData  } = __campusModules["src/lib/demo.ts"];
+const {  finishImport, newRawMessage, originalImport  } = __campusModules["src/lib/messages.ts"];
+                                                                 
+                                                                   
+const {  validateImport  } = __campusModules["src/lib/validation.ts"];
+const {  extractLocal  } = __campusModules["src/server/connectors/manual.ts"];
+
+                         
+                
+                     
+               
+ 
+
+                               
+                       
+             
+                
+                     
+ 
+
+const SAMPLE_MESSAGE_PREFIX = "source-demo:";
+const SAMPLE_VERSION = "1";
+
+function createSourceDemoData(now = new Date())          {
+  return { ...createDemoData(now), items: [], rawMessages: [], saved: [], dismissed: [] };
+}
+
+function isSourceDemoOriginal(raw            )          {
+  return Boolean(raw.example && raw.sourceMessageId?.startsWith(SAMPLE_MESSAGE_PREFIX));
+}
+
+function prepareSourceSamples(sources                         , now      )                 {
+  const today = dayKey(now);
+  const openStudio = {
+    title: "Student design club open studio",
+    details: [`Date: ${addDays(today, 4)}`, "Time: 6 PM", "Location: Example Design Lab", "Category: life"]
+  };
+  const fixtures                                        = {
+    campusWeb: {
+      title: "Library study space hours",
+      body: "The fictional university library has added study seating on the second floor."
+    },
+    instagram: { ...openStudio, body: "The fictional design club posted an invitation to meet its members and try a model-building activity." },
+    teams: {
+      title: "Office hours for DEMO 220",
+      details: ["Course: DEMO 220", "Section: 001", `Date: ${addDays(today, 2)}`, "Time: 3 PM", "Location: Example Science Hall"],
+      body: "The instructor will answer questions about this week's material in the fictional course channel."
+    },
+    outlook: {
+      title: "Lab safety check-in",
+      details: ["Course: DEMO 220", `Date: ${addDays(today, 3)}`, "Time: 11 AM"],
+      body: "A fictional course mailbox sent a reminder to review the lab safety guide."
+    },
+    gmail: {
+      title: "Quiz 4 reminder",
+      details: ["Course: DEMO 101", "Section: 001", `Date: ${addDays(today, 3)}`, "Time: 4 PM", "Scope: Units 2 and 3"],
+      body: "The fictional instructor confirmed the material covered by Quiz 4."
+    },
+    mail163: {
+      title: "国际交流活动报名截止",
+      details: [`截止日期：${addDays(today, 6)}`, "截止时间：5 PM"],
+      body: "这是一封虚构的校园交流活动邮件，用于演示 163 邮箱来源。"
+    },
+    groupme: { ...openStudio, body: "The fictional design club shared the same studio invitation in its selected group." },
+    canvas: {
+      title: "Homework 2",
+      details: ["Course: DEMO 220", "Section: 001", `Deadline: ${addDays(today, 5)}`, "Deadline time: 11:59 PM"],
+      body: "The fictional assignment covers the practice questions listed in Week 2."
+    }
+  };
+  return sources.map(source => {
+    const fixture = fixtures[source.id];
+    return { source, id: `${SAMPLE_MESSAGE_PREFIX}${source.id}:notice`, title: fixture.title,
+      input: validateImport({ sourceKind: source.kind, sourceName: source.name, useAI: false,
+        text: [`Title: ${fixture.title}`, ...(fixture.details || []), "", "FICTIONAL SOURCE SAMPLE", fixture.body].join("\n") }) };
+  });
+}
+
+function sampleSourceStatus(data         , source              )          {
+  return data.rawMessages.some(raw => isSourceDemoOriginal(raw) && raw.sourceName === source.name && raw.status === "ready");
+}
+
+function stageSourceSamples(data         , samples                         , now      )                                           {
+  const originals = data.rawMessages.slice();
+  const pending               = [];
+  for (const sample of samples) {
+    const existing = originals.find(raw => isSourceDemoOriginal(raw) && raw.sourceMessageId === sample.id
+      && raw.sourceName === sample.source.name && raw.sourceVersion === SAMPLE_VERSION);
+    if (existing?.status === "ready") continue;
+    const raw = existing || newRawMessage(sample.input, originals, { example: true, sourceMessageId: sample.id, sourceVersion: SAMPLE_VERSION }, now);
+    if (!existing) originals.push(raw);
+    pending.push(raw);
+  }
+  if (originals.length > 4_000 || data.items.length + pending.length > 2_000) {
+    throw new Error("This workspace is full. Export the demo data and reset it before adding samples.");
+  }
+  return { data: { ...data, rawMessages: originals }, pending };
+}
+
+function completeSourceSamples(data         , originals              , now      )          {
+  let next = data;
+  for (const raw of originals) {
+    const items = extractLocal(originalImport(raw), now).map(item => ({ ...item, mode: "example"          }));
+    next = finishImport(next, raw.id, items).data;
+  }
+  return next;
+}
+
+function sourceSampleAnchor(data         , now      )       {
+  const firstSample = data.rawMessages.find(isSourceDemoOriginal);
+  return firstSample ? new Date(firstSample.capturedAt) : now;
+}
+
+
+return { createSourceDemoData, isSourceDemoOriginal, prepareSourceSamples, sampleSourceStatus, stageSourceSamples, completeSourceSamples, sourceSampleAnchor };
+})();
+__campusModules["src/lib/sources.ts"] = (() => {
+                                             
+
+const SAMPLE_SOURCES = [
+  { id: "campusWeb", name: "Campus websites", icon: "globe", kind: "announcement", scope: "Selected university news and event pages" },
+  { id: "instagram", name: "Instagram", icon: "palette", kind: "announcement", scope: "Posts from selected campus organizations" },
+  { id: "teams", name: "Teams", icon: "people", kind: "groupme", scope: "A selected course channel" },
+  { id: "outlook", name: "Outlook", icon: "mail", kind: "email", scope: "A campus folder in a school mailbox" },
+  { id: "gmail", name: "Gmail", icon: "mail", kind: "email", scope: "Campus-labelled mail from a personal mailbox" },
+  { id: "mail163", name: "163 Mail", icon: "mail", kind: "email", scope: "A campus folder in a personal mailbox" },
+  { id: "groupme", name: "GroupMe", icon: "people", kind: "groupme", scope: "A selected student organization group" },
+  { id: "canvas", name: "Canvas", icon: "book", kind: "announcement", scope: "Course announcements and coursework deadlines" }
+]                                                                                                          ;
+
+                                                         
+                                                
+
+function findSampleSource(id                    )                           {
+  return SAMPLE_SOURCES.find(source => source.id === id);
+}
+
+return { SAMPLE_SOURCES, findSampleSource };
+})();
 __campusModules["src/lib/reconciliation.ts"] = (() => {
                                                                                                                                           
                                                                                                                                                                         
@@ -2820,6 +2973,60 @@ function preferenceQuiz(s         )         {
 
 return { preferenceQuiz };
 })();
+__campusModules["src/client/source-ui.ts"] = (() => {
+const {  isSourceDemoOriginal, sampleSourceStatus  } = __campusModules["src/lib/source-demo.ts"];
+const {  findSampleSource, SAMPLE_SOURCES  } = __campusModules["src/lib/sources.ts"];
+const {  action, esc  } = __campusModules["src/client/html.ts"];
+const {  icon  } = __campusModules["src/client/icons.ts"];
+                                          
+
+const DEMO_URL = "?simulation=sources#sources";
+
+function sources(s         )         {
+  const exampleCount = s.data.rawMessages.filter(isSourceDemoOriginal).length;
+  const heading = s.sourceDemo
+    ? `<div><h2>Source samples</h2><p>Preview and add fictional notices from the selected sources.</p></div><div class="source-demo-actions">
+      ${action("preview-source-sample", "Preview all sources", "button primary", 'data-source="all"')}
+      ${exampleCount ? action("navigate", "View all notices", "button secondary", 'data-view="notices"') : ""}</div>`
+    : `<div><h2>Source samples</h2><p>Explore eight platforms with fictional notices in a separate workspace.</p></div>
+      <a class="button primary" href="${DEMO_URL}">Open source demo ${icon("arrow", 16)}</a>`;
+  const catalog = SAMPLE_SOURCES.map(source => {
+    const saved = s.sourceDemo && sampleSourceStatus(s.data, source);
+    const status = !s.sourceDemo ? "Not connected" : saved ? "Sample saved" : "Sample available";
+    const button = s.sourceDemo
+      ? action("preview-source-sample", `Preview ${source.name}`, "button secondary", `data-source="${source.id}"`)
+      : action("source", "View source details", "button secondary", `data-source="${source.id}" aria-label="${source.name} source details"`);
+    return `<section class="panel source-panel" data-source-card="${source.id}">
+      <div class="source-top"><span class="source-logo ${source.id}">${icon(source.icon, 25)}</span><span class="status-pill ${saved ? "ready" : ""}">${status}</span></div>
+      <h2>${source.name}</h2><p>${source.scope}</p>${button}</section>`;
+  }).join("");
+  const manual = !s.sourceDemo ? `<section class="panel source-panel source-manual">
+    <div><h2>Manual import</h2><p>Paste a notice or open a text or calendar file.</p></div>
+    ${action("import", "Import a notice", "button secondary")}</section>` : "";
+  const stored = s.sourceDemo ? `${exampleCount} fictional source notices` : `${s.data.rawMessages.filter(raw => !raw.example).length} saved originals`;
+  return `<section class="panel source-demo-intro">${heading}</section>
+    <div class="source-grid">${catalog}</div>${manual}
+    <section class="panel data-panel"><div>${icon("layers", 24)}<h2>${s.sourceDemo ? "Local demo data" : "Local data"}</h2><p>${stored} · Saved in this browser</p></div>
+    <div class="data-actions">${action("export", "Export data", "button secondary")}${action("reset", s.sourceDemo ? "Reset demo data" : "Reset local data", "text-button danger")}</div></section>`;
+}
+
+function sourceModal(s         )                {
+  const modal = s.modal;
+  if (modal?.type === "source") {
+    const source = findSampleSource(modal.name);
+    if (!source) return '<h2 id="dialog-title">Source unavailable</h2>';
+    return `<h2 id="dialog-title">${source.name}</h2><span class="status-pill">Not connected</span>
+      <p class="detail-summary">${source.scope}</p><a class="button primary" href="${DEMO_URL}">Open source demo ${icon("arrow", 16)}</a>`;
+  }
+  if (modal?.type !== "source-sample") return null;
+  return `<h2 id="dialog-title">Preview source samples</h2><p class="module-note">These fictional notices will be added to the local demo workspace.</p>
+    <ul class="source-sample-list">${modal.samples.map(sample => `<li><span>${sample.source.name}</span><strong>${esc(sample.title)}</strong></li>`).join("")}</ul>
+    ${modal.error ? `<p class="form-error" role="alert">${esc(modal.error)}</p>` : ""}
+    <div class="dialog-actions">${action("close-modal", "Back", "button secondary")}${action("add-source-samples", "Add example notices", "button primary")}</div>`;
+}
+
+return { sources, sourceModal };
+})();
 __campusModules["src/client/render.ts"] = (() => {
                                                                             
 const {  INTERESTS  } = __campusModules["src/lib/types.ts"];
@@ -2833,6 +3040,7 @@ const {  activityPage, noticesPage, gradesPage, profilePanel, itemFields, itemEx
 const {  assistant, calendarBoard, coursework, activityDeck, plannerModal  } = __campusModules["src/client/planner-ui.ts"];
 const {  preferenceQuiz  } = __campusModules["src/client/preference-quiz.ts"];
 const {  isCurrentNotice  } = __campusModules["src/lib/notice-changes.ts"];
+const {  sourceModal, sources  } = __campusModules["src/client/source-ui.ts"];
 const {  fieldEvidencePanel  } = __campusModules["src/client/field-evidence.ts"];
 function esc(value         )         { return escapeHTML(value); }
 
@@ -2905,17 +3113,6 @@ function feed(s         )         {
     ${list.length ? `<div class="cards">${list.map(i => card(i, s)).join("")}</div>` : `<div class="empty-state">${icon(s.view === "saved" ? "bookmark" : "compass", 36)}<h3>${filtered ? "Nothing here just yet." : s.view === "saved" ? "A little space for your next discovery." : "Your campus starts here."}</h3><p>${filtered ? "Try another search or clear your filters." : s.view === "saved" ? "Tap the bookmark on any notice to keep it here." : "Import a notice to make this space your own."}</p>${action(filtered ? "clear-filters" : "import", filtered ? "Clear filters" : "Import your first notice", "button secondary")}</div>`}
     </section><aside class="right-rail">${comingUp(s)}</aside></div>`;
 }
-function sources(s         )         {
-  const imported = s.data.items.filter(i => i.mode !== "example").length;
-  const sources = [
-    { key: "manual", icon: "file", name: "Your notices", status: "Ready to import", text: "Paste an email, group message, or announcement. Review the details before adding it.", action: "Import a notice" },
-    { key: "outlook", icon: "mail", name: "Outlook", status: "Not connected", text: "A place for your academic and campus emails. University authorization must be verified first.", action: "View connection details" },
-    { key: "groupme", icon: "people", name: "GroupMe", status: "Not connected", text: "Bring club and community updates into focus. An authorized GroupMe connection is a future integration.", action: "View connection details" },
-    { key: "campus", icon: "globe", name: "Campus websites", status: "Not connected", text: "Keep links to public campus notices. Automated retrieval is planned; links are not fetched in this version.", action: "View connection details" }
-  ];
-  return `<p class="page-intro">Start with the information you choose to share. Every notice keeps its original source.</p><div class="source-grid">${sources.map(v => `<section class="panel source-panel"><div class="source-top"><span class="source-logo ${v.key}">${icon(v.icon, 25)}</span><span class="status-pill ${v.key === "manual" ? "ready" : ""}"><span></span>${v.status}</span></div><h2>${v.name}</h2><p>${v.text}</p>${action(v.key === "manual" ? "import" : "source", `${v.action} ${icon("arrow", 16)}`, "button secondary", `data-source="${v.key}"`)}</section>`).join("")}</div>
-    <section class="panel data-panel"><div>${icon("layers", 24)}<h2>Your data, your space.</h2><p>${imported} imported notices · Saved in this browser on this device. No account or cloud sync is connected.</p></div><div class="data-actions">${action("export", `${icon("download", 16)} Export my data`, "button secondary")}${action("reset", "Reset local data", "text-button danger")}</div></section>`;
-}
 function preferences(s         )         {
   return `<div class="preferences-content">${preferenceQuiz(s)}${balance(s)}${profilePanel(s)}<div class="preferences-footer"><span>${s.storageWritable ? `${icon("check", 14)} Saved automatically` : "Changes are temporary"}</span>${action("reset-preferences", "Reset preferences", "text-button preference-reset")}</div></div>`;
 }
@@ -2941,7 +3138,7 @@ function detailDialog(id        , s         )         {
   const url = safeUrl(i.sourceUrl);
   return `<span class="category-tag ${i.category}">${icon(i.category === "learning" ? "cap" : "leaf", 14)}${i.category.toUpperCase()}</span><h2 id="dialog-title">${esc(i.title)}</h2><p class="detail-summary">${esc(i.summary)}</p>
     ${i.pendingChange ? "" : `<div class="detail-facts"><span>${icon("calendar", 18)}<div><small>${i.deadline ? "DEADLINE" : "WHEN"}</small><b>${esc(prettyDay(i.deadline || i.date, s.now))} ${(i.deadline ? i.deadlineTime : i.time) ? `· ${prettyTime(i.deadline ? i.deadlineTime : i.time)} ET` : ""}</b></div></span><span>${icon("pin", 18)}<div><small>WHERE</small><b>${esc(i.location || "Not provided in the source")}</b></div></span></div>
-    <div class="extraction-notice">${icon("info", 18)}<p>${i.mode === "example" ? "This is fictional example content, not a verified campus event. The source link points to the organization’s website for real information." : i.mode === "ai" ? "AI-extracted details. Check the original notice before making plans." : "Locally extracted details. Check the original notice before making plans."}</p></div>`}
+    <div class="extraction-notice">${icon("info", 18)}<p>${i.mode === "example" ? "This is fictional example content." : i.mode === "ai" ? "AI-extracted details. Check the original notice before making plans." : "Locally extracted details. Check the original notice before making plans."}</p></div>`}
     ${itemExtra(i, s)}<h3 class="original-heading">Original notice <span>${esc(i.sourceName)}</span></h3><pre class="original-text">${esc(i.originalText)}</pre>
     <div class="detail-links">${url ? `<a class="button secondary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${i.mode === "example" ? "Visit organization website" : "Open original link"} ${icon("external", 15)}</a>` : '<span class="muted">No source link provided.</span>'}${action("save", `${icon("bookmark", 16)} ${saved ? "Saved" : "Save notice"}`, `button ${saved ? "secondary" : "primary"}`, `data-id="${esc(id)}" aria-pressed="${saved}"`)}</div>
     <div class="detail-dismiss">${action("dismiss", "Less like this · hide notice", "text-button", `data-id="${esc(id)}"`)}</div>`;
@@ -2949,25 +3146,16 @@ function detailDialog(id        , s         )         {
 function modal(s         )         {
   const m = s.modal; if (!m) return "";
   let body = "";
-  const extra = plannerModal(s) ?? phaseModal(s);
+  const extra = plannerModal(s) ?? phaseModal(s) ?? sourceModal(s);
   if (extra !== null) body = extra;
   else if (m.type === "import") body = importDialog(m, s);
   else if (m.type === "detail") body = detailDialog(m.id, s);
   else if (m.type === "reset") body = `<div class="modal-eyebrow">YOUR LOCAL SPACE</div><h2 id="dialog-title">Start fresh?</h2><p class="detail-summary">This removes saved originals, derived items, grades, feedback, bookmarks and preferences from this browser. Example content will be restored.</p><p class="muted">You can export your data from Sources before resetting.</p><div class="dialog-actions">${action("close-modal", "Keep my data", "button secondary")}${action("confirm-reset", "Reset this browser’s data", "button danger-button")}</div>`;
-  else if (m.type === "source") {
-    const details                                           = {
-      outlook: ["Outlook", "Not connected", "The planned connector uses Microsoft Graph with delegated, read-only email permissions. Penn State may restrict third-party consent, so this must be tested with an approved app registration. In this version you can paste a notice you choose to share."],
-      groupme: ["GroupMe", "Not connected", "The planned connector uses the official GroupMe API with your authorization. No account, access token, or group messages have been connected. You can paste a selected message using the importer."],
-      campus: ["Campus websites", "Not connected", "Automated retrieval is not implemented. You can paste public notice text and attach its original URL; the importer saves that link without requesting the website."]
-    };
-    const [name, status, text] = details[m.name] || details.campus;
-    body = `<div class="modal-eyebrow">SOURCE DETAILS</div><h2 id="dialog-title">${name}</h2><span class="status-pill">${status}</span><p class="detail-summary">${text}</p>${action("import", `Import a selected notice ${icon("arrow", 16)}`, "button primary")}`;
-  }
   return `<dialog id="app-dialog" class="app-dialog" aria-labelledby="dialog-title">${action("close-modal", icon("x", 21), "icon-button dialog-close", `aria-label="Close dialog" ${m.type === "import" && m.busy ? "disabled" : ""}`)}${s.storageWarning ? `<p class="form-error" role="alert">${esc(s.storageWarning)}</p>` : ""}${body}</dialog>`;
 }
 function renderApp(s         )         {
   const searchable = ["notices", "updates", "discover", "saved"].includes(s.view);
-  return `<div class="app-layout quiet-layout psu-layout ${s.data.planner?.collapsed ? "sidebar-collapsed" : ""}">${sidebar(s)}<main class="main-shell"><div class="page-content view-${s.view}"><header class="page-heading"><div class="page-title">${action("mobile-menu", icon("menu", 21), "icon-button mobile-menu", `aria-label="Toggle navigation" aria-expanded="${s.mobileNav}"`)}<h1 tabindex="-1">${viewNames[s.view]}</h1></div><div class="page-actions">${s.sampleMode ? '<span class="sample-workspace-label">Student example</span>' : ""}${searchable ? `<label class="search-box">${icon("search", 17)}<input id="campus-search" type="search" placeholder="Search" aria-label="Search notices" value="${esc(s.query)}" /></label>` : ""}${s.view === "preferences" ? action("navigate", `Done ${icon("arrow", 15)}`, "button primary small", 'data-view="activities" aria-label="Done, return to Activity"') : action("import", `${icon("plus", 16)} Import`, "button secondary small", 'aria-label="Import notice"')}</div></header>
+  return `<div class="app-layout quiet-layout psu-layout ${s.data.planner?.collapsed ? "sidebar-collapsed" : ""}">${sidebar(s)}<main class="main-shell"><div class="page-content view-${s.view}"><header class="page-heading"><div class="page-title">${action("mobile-menu", icon("menu", 21), "icon-button mobile-menu", `aria-label="Toggle navigation" aria-expanded="${s.mobileNav}"`)}<h1 tabindex="-1">${viewNames[s.view]}</h1></div><div class="page-actions">${s.sourceDemo ? '<span class="sample-workspace-label">Source demo</span><a class="text-button source-demo-exit" href="?#sources">Back to your workspace</a>' : s.sampleMode ? '<span class="sample-workspace-label">Student example</span>' : ""}${searchable ? `<label class="search-box">${icon("search", 17)}<input id="campus-search" type="search" placeholder="Search" aria-label="Search notices" value="${esc(s.query)}" /></label>` : ""}${s.view === "preferences" ? action("navigate", `Done ${icon("arrow", 15)}`, "button primary small", 'data-view="activities" aria-label="Done, return to Activity"') : s.sourceDemo ? "" : action("import", `${icon("plus", 16)} Import`, "button secondary small", 'aria-label="Import notice"')}</div></header>
     ${s.storageWarning || !s.storageWritable ? `<div class="storage-warning" role="alert">${esc(s.storageWarning || "Changes are temporary. Export your data to keep a copy.")} ${action("export", "Export / recovery copy", "text-button")}</div>` : ""}
     ${s.view === "today" ? dashboard(s) : s.view === "calendar" ? calendarPage(s, calendarBoard(s)) : s.view === "academics" ? coursework(s, true) : s.view === "activities" ? activityDeck(s) : s.view === "updates" ? activityPage(s) : s.view === "notices" ? noticesPage(s) : s.view === "grades" ? gradesPage(s) : s.view === "sources" ? sources(s) + simulationPanel(s) : s.view === "preferences" ? preferences(s) : feed(s)}
     </div></main>${assistant(s)}${modal(s)}${s.toast ? `<div class="toast" role="status">${icon("check", 17)}<span>${esc(s.toast)}</span>${s.undoId ? action("undo-dismiss", "Undo", "toast-undo") : ""}${action("close-toast", icon("x", 14), "icon-button", 'aria-label="Dismiss notification"')}</div>` : ""}</div>`;
@@ -2990,6 +3178,8 @@ const {  extractCalendarFile  } = __campusModules["src/lib/calendar-import.ts"];
 const {  LocalRepository  } = __campusModules["src/lib/repository.ts"];
 const {  finishImport, newRawMessage, originalImport, sameOriginal  } = __campusModules["src/lib/messages.ts"];
 const {  isCurrentNotice, reviewScheduleChange  } = __campusModules["src/lib/notice-changes.ts"];
+const {  completeSourceSamples, createSourceDemoData, prepareSourceSamples, sourceSampleAnchor, stageSourceSamples  } = __campusModules["src/lib/source-demo.ts"];
+const {  findSampleSource, SAMPLE_SOURCES  } = __campusModules["src/lib/sources.ts"];
 const {  simulatedCheck, SIMULATION_SCENARIOS  } = __campusModules["src/lib/reconciliation.ts"];
 const {  isAcademic, parsePlannerRequest, validatePersonalEvent  } = __campusModules["src/lib/planner.ts"];
 const {  buildAdviceInput, isAdviceQuestion, localAdvice, readAdviceAnswer  } = __campusModules["src/lib/advice.ts"];
@@ -3035,8 +3225,11 @@ function mountCampusApp(root             , transport                  = serverTr
   let storage                 = null; try { storage = window.localStorage; } catch { /* repository reports unavailable storage */ }
   const simulation = new URLSearchParams(window.location.search).get("simulation");
   const weekendDemo = simulation === "weekend";
-  const sampleMode = simulation === "sample" || weekendDemo;
-  const examplePrefix = weekendDemo ? "weekend:" : "sample:";
+  const sourceDemo = simulation === "sources";
+  const sampleMode = simulation === "sample" || weekendDemo || sourceDemo;
+  const examplePrefix = sourceDemo ? "sources:" : weekendDemo ? "weekend:" : "sample:";
+  const workspaceView = sourceDemo ? "sources" : "today";
+  const workspaceDefaults = (now = new Date()) => sourceDemo ? createSourceDemoData(now) : sampleMode ? createStudentExample(now, weekendDemo) : createDemoData(now);
   const sampleStorage = storage && sampleMode ? {
     getItem: (key        ) => storage .getItem(examplePrefix + key),
     setItem: (key        , value        ) => storage .setItem(examplePrefix + key, value),
@@ -3046,8 +3239,8 @@ function mountCampusApp(root             , transport                  = serverTr
   const voices = window                                                                                                   ;
   const Voice = voices.SpeechRecognition || voices.webkitSpeechRecognition;
   const initialView                       = { "#today": "today", "#dashboard": "today", "#calendar": "calendar", "#coursework": "academics", "#activity": "activities", "#preferences": "preferences", "#notices": "notices", "#saved": "saved", "#sources": "sources", "#grades": "grades", "#discover": "discover", "#updates": "updates" };
-  const initialData = repository.load(sampleMode ? createStudentExample(new Date(), weekendDemo) : createDemoData());
-  const s          = { data: initialData, sampleMode, view: initialView[window.location.hash] || "today", filter: "all", query: "", hideExamples: initialData.planner.hideExamples === true,
+  const initialData = repository.load(workspaceDefaults());
+  const s          = { data: initialData, sampleMode, sourceDemo, view: initialView[window.location.hash] || workspaceView, filter: "all", query: "", hideExamples: initialData.planner.hideExamples === true,
     modal: null, aiConfigured: false, storageWritable: !repository.warning, storageWarning: repository.warning,
     toast: "", undoId: null, mobileNav: false, now: new Date(), calendarOffset: 0, calendarDay: null,
     taskFilter: "all", assistantOpen: weekendDemo, assistantText: weekendDemo ? "这周六晚上朋友约我去聚会，我要不要去？" : "",
@@ -3057,7 +3250,7 @@ function mountCampusApp(root             , transport                  = serverTr
   let adviceRequest                         = null;
   let lastAdvice                                                    ;
   const statusRequest = new AbortController(); const timers = new Set                               (); const objectURLs = new Set        ();
-  let modalOpener                                                                        = null;
+  let modalOpener                                                                                         = null;
   let toastTimer                                           ; let undo                      = null;
   function later(fn            , delay        ) { const timer = setTimeout(() => { timers.delete(timer); if (!disposed) fn(); }, delay); timers.add(timer); return timer; }
   function persist()          { const ok = repository.save(s.data); s.storageWritable = ok; s.storageWarning = repository.warning; return ok; }
@@ -3089,7 +3282,7 @@ function mountCampusApp(root             , transport                  = serverTr
       const opener = modalOpener;
       modalOpener = null;
       const candidates = Array.from(root.querySelectorAll             ("[data-action]"));
-      const target = candidates.find(el => el.dataset.action === opener.action && el.dataset.id === opener.id && el.dataset.date === opener.date && el.dataset.view === opener.view && el.getClientRects().length);
+      const target = candidates.find(el => el.dataset.action === opener.action && el.dataset.id === opener.id && el.dataset.date === opener.date && el.dataset.view === opener.view && el.dataset.source === opener.source && el.getClientRects().length);
       (target || root.querySelector             (".page-heading h1"))?.focus({ preventScroll: true });
     }
     const calendar = root.querySelector(".calendar-scroll"); if (calendar) calendar.scrollLeft = calendarScroll;
@@ -3238,7 +3431,29 @@ function mountCampusApp(root             , transport                  = serverTr
     else if (action === "import") openImport();
     else if (action === "close-modal") closeModal();
     else if (action === "detail") s.modal = { type: "detail", id };
-    else if (action === "source") s.modal = { type: "source", name: target.dataset.source || "campus" };
+    else if (action === "source") s.modal = { type: "source", name: target.dataset.source || "campusWeb" };
+    else if (action === "preview-source-sample" && sourceDemo) {
+      const source = findSampleSource(target.dataset.source);
+      const selected = target.dataset.source === "all" ? SAMPLE_SOURCES : source ? [source] : [];
+      if (selected.length) s.modal = { type: "source-sample", samples: prepareSourceSamples(selected, sourceSampleAnchor(s.data, s.now)) };
+    }
+    else if (action === "add-source-samples" && sourceDemo && s.modal?.type === "source-sample") {
+      const modal = s.modal;
+      try {
+        const staged = stageSourceSamples(s.data, modal.samples, s.now);
+        if (!staged.pending.length) {
+          s.modal = null;
+          toast("These examples are already in the demo.");
+        } else if (saveChange(staged.data) && saveChange(completeSourceSamples(s.data, staged.pending, s.now))) {
+          s.modal = null;
+          toast(`${staged.pending.length} fictional notices added.`);
+        } else {
+          modal.error = "The demo could not save every result. Try again to finish adding the examples.";
+        }
+      } catch (error) {
+        modal.error = error instanceof Error ? error.message : "The demo could not add the examples.";
+      }
+    }
     else if (action === "filter") s.filter = target.dataset.value          ;
     else if (action === "clear-filters") { s.filter = "all"; s.query = ""; }
     else if (action === "scenario-answer") {
@@ -3363,7 +3578,7 @@ function mountCampusApp(root             , transport                  = serverTr
       s.assistantMessages = [];
       s.assistantDrafts = [];
       s.assistantText = "";
-      s.data = sampleMode ? createStudentExample(s.now, weekendDemo) : createDemoData(); repository.reset(s.data); s.storageWarning = repository.warning; s.storageWritable = !repository.warning; s.modal = null; s.query = ""; s.filter = "all"; s.hideExamples = false; s.calendarDay = null; s.calendarOffset = 0; toast("Your local space has a fresh start.");
+      s.data = workspaceDefaults(s.now); repository.reset(s.data); s.storageWarning = repository.warning; s.storageWritable = !repository.warning; s.modal = null; s.query = ""; s.filter = "all"; s.hideExamples = false; s.calendarDay = null; s.calendarOffset = 0; toast("Your local space has a fresh start.");
     }
     else if (action === "reset-preferences") { const old = s.data.preferences; const activityMode = s.data.planner.activityMode; const preferenceStep = s.preferenceStep; s.preferenceStep = undefined; s.data.preferences = normalizePreferences(null); s.data.planner.activityMode = "focus"; persist(); toast("Default preferences restored", () => { s.data.preferences = old; s.data.planner.activityMode = activityMode; s.preferenceStep = preferenceStep; persist(); }); }
     else if (action === "raw") s.modal = { type: "raw", id };
@@ -3414,7 +3629,7 @@ function mountCampusApp(root             , transport                  = serverTr
     else if (action === "undo-feedback") { s.data.feedback = s.data.feedback.filter(f => f.id !== id); persist(); }
     else if (action === "grade-add") { s.data.gradeBook.entries.push({ id: crypto.randomUUID(), name: "New assessment", weight: null, actual: null }); persist(); }
     else if (action === "grade-remove") { s.data.gradeBook.entries = s.data.gradeBook.entries.filter(e => e.id !== id); persist(); }
-    if (!hadModal && s.modal) modalOpener = { action, id: target.dataset.id, date: target.dataset.date, view: target.dataset.view };
+    if (!hadModal && s.modal) modalOpener = { action, id: target.dataset.id, date: target.dataset.date, view: target.dataset.view, source: target.dataset.source };
     render(); if (addition) animateAddition(addition.item, addition.from);
     if (action === "field-evidence") {
       const quote = root.querySelector             ("#source-evidence-quote");
@@ -3566,7 +3781,7 @@ function mountCampusApp(root             , transport                  = serverTr
     else if (event.key === "/" && !s.modal && !["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) { const search = root.querySelector                  ("#campus-search"); if (search) { event.preventDefault(); search.focus(); } }
   }
   function onHashChange() {
-    const view = initialView[window.location.hash] || "today";
+    const view = initialView[window.location.hash] || workspaceView;
     if (view === s.view) return;
     s.view = view; s.query = ""; s.filter = "all"; s.calendarDay = null; s.mobileNav = false; render();
   }
@@ -3574,7 +3789,7 @@ function mountCampusApp(root             , transport                  = serverTr
   window.addEventListener("hashchange", onHashChange);
   const clock = setInterval(() => { s.now = new Date(); if (!s.modal && !s.listening && !root.querySelector(".workspace-menu[open]") && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName || "")) render(); }, 60000);
   if (!repository.warning) persist(); render();
-  transport.status(statusRequest.signal).then(status => { if (disposed) return; s.aiConfigured = status?.aiConfigured === true; if (!s.modal) render(); }).catch(() => {});
+  if (!sourceDemo) transport.status(statusRequest.signal).then(status => { if (disposed) return; s.aiConfigured = status?.aiConfigured === true; if (!s.modal) render(); }).catch(() => {});
   return () => { disposed = true; request?.abort(); adviceRequest?.abort(); statusRequest.abort(); stopVoice(); clearInterval(clock); for (const timer of timers) clearTimeout(timer); for (const url of objectURLs) URL.revokeObjectURL(url); root.removeEventListener("click", onClick); root.removeEventListener("input", onInput); root.removeEventListener("change", onChange); root.removeEventListener("submit", onSubmit); root.removeEventListener("cancel", onCancel, true); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", onHashChange); };
 }
 

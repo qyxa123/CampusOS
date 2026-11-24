@@ -9,6 +9,8 @@ import { extractCalendarFile } from "../lib/calendar-import.ts";
 import { LocalRepository } from "../lib/repository.ts";
 import { finishImport, newRawMessage, originalImport, sameOriginal } from "../lib/messages.ts";
 import { isCurrentNotice, reviewScheduleChange } from "../lib/notice-changes.ts";
+import { completeSourceSamples, createSourceDemoData, prepareSourceSamples, sourceSampleAnchor, stageSourceSamples } from "../lib/source-demo.ts";
+import { findSampleSource, SAMPLE_SOURCES } from "../lib/sources.ts";
 import { simulatedCheck, SIMULATION_SCENARIOS } from "../lib/reconciliation.ts";
 import { isAcademic, parsePlannerRequest, validatePersonalEvent } from "../lib/planner.ts";
 import { buildAdviceInput, isAdviceQuestion, localAdvice, readAdviceAnswer } from "../lib/advice.ts";
@@ -54,8 +56,11 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
   let storage: Storage | null = null; try { storage = window.localStorage; } catch { /* repository reports unavailable storage */ }
   const simulation = new URLSearchParams(window.location.search).get("simulation");
   const weekendDemo = simulation === "weekend";
-  const sampleMode = simulation === "sample" || weekendDemo;
-  const examplePrefix = weekendDemo ? "weekend:" : "sample:";
+  const sourceDemo = simulation === "sources";
+  const sampleMode = simulation === "sample" || weekendDemo || sourceDemo;
+  const examplePrefix = sourceDemo ? "sources:" : weekendDemo ? "weekend:" : "sample:";
+  const workspaceView = sourceDemo ? "sources" : "today";
+  const workspaceDefaults = (now = new Date()) => sourceDemo ? createSourceDemoData(now) : sampleMode ? createStudentExample(now, weekendDemo) : createDemoData(now);
   const sampleStorage = storage && sampleMode ? {
     getItem: (key: string) => storage!.getItem(examplePrefix + key),
     setItem: (key: string, value: string) => storage!.setItem(examplePrefix + key, value),
@@ -65,8 +70,8 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
   const voices = window as unknown as { SpeechRecognition?: VoiceConstructor; webkitSpeechRecognition?: VoiceConstructor };
   const Voice = voices.SpeechRecognition || voices.webkitSpeechRecognition;
   const initialView: Record<string, View> = { "#today": "today", "#dashboard": "today", "#calendar": "calendar", "#coursework": "academics", "#activity": "activities", "#preferences": "preferences", "#notices": "notices", "#saved": "saved", "#sources": "sources", "#grades": "grades", "#discover": "discover", "#updates": "updates" };
-  const initialData = repository.load(sampleMode ? createStudentExample(new Date(), weekendDemo) : createDemoData());
-  const s: UIState = { data: initialData, sampleMode, view: initialView[window.location.hash] || "today", filter: "all", query: "", hideExamples: initialData.planner.hideExamples === true,
+  const initialData = repository.load(workspaceDefaults());
+  const s: UIState = { data: initialData, sampleMode, sourceDemo, view: initialView[window.location.hash] || workspaceView, filter: "all", query: "", hideExamples: initialData.planner.hideExamples === true,
     modal: null, aiConfigured: false, storageWritable: !repository.warning, storageWarning: repository.warning,
     toast: "", undoId: null, mobileNav: false, now: new Date(), calendarOffset: 0, calendarDay: null,
     taskFilter: "all", assistantOpen: weekendDemo, assistantText: weekendDemo ? "这周六晚上朋友约我去聚会，我要不要去？" : "",
@@ -76,7 +81,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
   let adviceRequest: AbortController | null = null;
   let lastAdvice: Pick<AdviceInput, "question" | "date"> | undefined;
   const statusRequest = new AbortController(); const timers = new Set<ReturnType<typeof setTimeout>>(); const objectURLs = new Set<string>();
-  let modalOpener: { action?: string; id?: string; date?: string; view?: string } | null = null;
+  let modalOpener: { action?: string; id?: string; date?: string; view?: string; source?: string } | null = null;
   let toastTimer: ReturnType<typeof setTimeout> | undefined; let undo: (() => void) | null = null;
   function later(fn: () => void, delay: number) { const timer = setTimeout(() => { timers.delete(timer); if (!disposed) fn(); }, delay); timers.add(timer); return timer; }
   function persist(): boolean { const ok = repository.save(s.data); s.storageWritable = ok; s.storageWarning = repository.warning; return ok; }
@@ -108,7 +113,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
       const opener = modalOpener;
       modalOpener = null;
       const candidates = Array.from(root.querySelectorAll<HTMLElement>("[data-action]"));
-      const target = candidates.find(el => el.dataset.action === opener.action && el.dataset.id === opener.id && el.dataset.date === opener.date && el.dataset.view === opener.view && el.getClientRects().length);
+      const target = candidates.find(el => el.dataset.action === opener.action && el.dataset.id === opener.id && el.dataset.date === opener.date && el.dataset.view === opener.view && el.dataset.source === opener.source && el.getClientRects().length);
       (target || root.querySelector<HTMLElement>(".page-heading h1"))?.focus({ preventScroll: true });
     }
     const calendar = root.querySelector(".calendar-scroll"); if (calendar) calendar.scrollLeft = calendarScroll;
@@ -257,7 +262,29 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     else if (action === "import") openImport();
     else if (action === "close-modal") closeModal();
     else if (action === "detail") s.modal = { type: "detail", id };
-    else if (action === "source") s.modal = { type: "source", name: target.dataset.source || "campus" };
+    else if (action === "source") s.modal = { type: "source", name: target.dataset.source || "campusWeb" };
+    else if (action === "preview-source-sample" && sourceDemo) {
+      const source = findSampleSource(target.dataset.source);
+      const selected = target.dataset.source === "all" ? SAMPLE_SOURCES : source ? [source] : [];
+      if (selected.length) s.modal = { type: "source-sample", samples: prepareSourceSamples(selected, sourceSampleAnchor(s.data, s.now)) };
+    }
+    else if (action === "add-source-samples" && sourceDemo && s.modal?.type === "source-sample") {
+      const modal = s.modal;
+      try {
+        const staged = stageSourceSamples(s.data, modal.samples, s.now);
+        if (!staged.pending.length) {
+          s.modal = null;
+          toast("These examples are already in the demo.");
+        } else if (saveChange(staged.data) && saveChange(completeSourceSamples(s.data, staged.pending, s.now))) {
+          s.modal = null;
+          toast(`${staged.pending.length} fictional notices added.`);
+        } else {
+          modal.error = "The demo could not save every result. Try again to finish adding the examples.";
+        }
+      } catch (error) {
+        modal.error = error instanceof Error ? error.message : "The demo could not add the examples.";
+      }
+    }
     else if (action === "filter") s.filter = target.dataset.value as Filter;
     else if (action === "clear-filters") { s.filter = "all"; s.query = ""; }
     else if (action === "scenario-answer") {
@@ -382,7 +409,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
       s.assistantMessages = [];
       s.assistantDrafts = [];
       s.assistantText = "";
-      s.data = sampleMode ? createStudentExample(s.now, weekendDemo) : createDemoData(); repository.reset(s.data); s.storageWarning = repository.warning; s.storageWritable = !repository.warning; s.modal = null; s.query = ""; s.filter = "all"; s.hideExamples = false; s.calendarDay = null; s.calendarOffset = 0; toast("Your local space has a fresh start.");
+      s.data = workspaceDefaults(s.now); repository.reset(s.data); s.storageWarning = repository.warning; s.storageWritable = !repository.warning; s.modal = null; s.query = ""; s.filter = "all"; s.hideExamples = false; s.calendarDay = null; s.calendarOffset = 0; toast("Your local space has a fresh start.");
     }
     else if (action === "reset-preferences") { const old = s.data.preferences; const activityMode = s.data.planner.activityMode; const preferenceStep = s.preferenceStep; s.preferenceStep = undefined; s.data.preferences = normalizePreferences(null); s.data.planner.activityMode = "focus"; persist(); toast("Default preferences restored", () => { s.data.preferences = old; s.data.planner.activityMode = activityMode; s.preferenceStep = preferenceStep; persist(); }); }
     else if (action === "raw") s.modal = { type: "raw", id };
@@ -433,7 +460,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     else if (action === "undo-feedback") { s.data.feedback = s.data.feedback.filter(f => f.id !== id); persist(); }
     else if (action === "grade-add") { s.data.gradeBook.entries.push({ id: crypto.randomUUID(), name: "New assessment", weight: null, actual: null }); persist(); }
     else if (action === "grade-remove") { s.data.gradeBook.entries = s.data.gradeBook.entries.filter(e => e.id !== id); persist(); }
-    if (!hadModal && s.modal) modalOpener = { action, id: target.dataset.id, date: target.dataset.date, view: target.dataset.view };
+    if (!hadModal && s.modal) modalOpener = { action, id: target.dataset.id, date: target.dataset.date, view: target.dataset.view, source: target.dataset.source };
     render(); if (addition) animateAddition(addition.item, addition.from);
     if (action === "field-evidence") {
       const quote = root.querySelector<HTMLElement>("#source-evidence-quote");
@@ -585,7 +612,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     else if (event.key === "/" && !s.modal && !["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) { const search = root.querySelector<HTMLInputElement>("#campus-search"); if (search) { event.preventDefault(); search.focus(); } }
   }
   function onHashChange() {
-    const view = initialView[window.location.hash] || "today";
+    const view = initialView[window.location.hash] || workspaceView;
     if (view === s.view) return;
     s.view = view; s.query = ""; s.filter = "all"; s.calendarDay = null; s.mobileNav = false; render();
   }
@@ -593,6 +620,6 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
   window.addEventListener("hashchange", onHashChange);
   const clock = setInterval(() => { s.now = new Date(); if (!s.modal && !s.listening && !root.querySelector(".workspace-menu[open]") && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName || "")) render(); }, 60000);
   if (!repository.warning) persist(); render();
-  transport.status(statusRequest.signal).then(status => { if (disposed) return; s.aiConfigured = status?.aiConfigured === true; if (!s.modal) render(); }).catch(() => {});
+  if (!sourceDemo) transport.status(statusRequest.signal).then(status => { if (disposed) return; s.aiConfigured = status?.aiConfigured === true; if (!s.modal) render(); }).catch(() => {});
   return () => { disposed = true; request?.abort(); adviceRequest?.abort(); statusRequest.abort(); stopVoice(); clearInterval(clock); for (const timer of timers) clearTimeout(timer); for (const url of objectURLs) URL.revokeObjectURL(url); root.removeEventListener("click", onClick); root.removeEventListener("input", onInput); root.removeEventListener("change", onChange); root.removeEventListener("submit", onSubmit); root.removeEventListener("cancel", onCancel, true); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", onHashChange); };
 }

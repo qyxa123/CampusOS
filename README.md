@@ -40,6 +40,12 @@ npm run preview:build
 - 当前浏览器的 localStorage 保存日历、偏好、收藏和侧栏状态；兼容旧版数据，支持 JSON 导出与二次确认重置。
 - 示例身份保留在详情、悬停提示和无障碍标签中，首页不再重复显示说明横幅与小徽标；点击 Try an example 导入的示例继续保留示例身份。
 
+## 来源原型演示
+
+打开 **More → Sources → Open source demo**，或在本地服务打开 `/?simulation=sources#sources`。这里有学校资讯网页、Instagram、Teams、Outlook、Gmail、163 邮箱、GroupMe 和 Canvas 的虚构样本。可预览单个来源或全部八个，再确认保存。样本在独立浏览器工作区，回到自己的工作区时仍可看到原来的数据。
+
+确认后，课程通知进入 Coursework 和 Calendar，活动进入 Activity，校园消息进入 Campus updates。Instagram 与 GroupMe 的同一场活动合成一项，保留两个来源的原文。所有来源卡片均可查看原型覆盖范围，真实连接状态在普通 Sources 页显示。
+
 ## 本地提取格式
 
 本地规则提取器不会推断不明确的时间、地点。推荐格式：

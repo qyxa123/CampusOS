@@ -147,7 +147,7 @@ test("sources show disconnected integrations and reset requires its own confirma
   const ui = await open();
   try {
     const count = ui.data().items.length; await importNotice(ui, notice); ui.click('[data-view="sources"]');
-    assert.equal([...ui.doc.querySelectorAll(".status-pill")].filter(i => i.textContent.includes("Not connected")).length, 3);
+    assert.equal([...ui.doc.querySelectorAll(".status-pill")].filter(i => i.textContent.includes("Not connected")).length, 8);
     ui.click('[data-action="reset"]'); assert.ok(ui.doc.querySelector('[data-action="confirm-reset"]'));
     ui.click('[data-action="close-modal"]'); assert.equal(ui.data().items.length, count + 1);
     ui.click('[data-action="reset"]'); ui.click('[data-action="confirm-reset"]');
@@ -584,5 +584,30 @@ test("a Quiz schedule change is confirmed once across Dashboard, Coursework and 
     const reopened = await open(JSON.stringify({ ...ui.data() }), "http://localhost:3100/#calendar", "2026-12-09T15:00:00Z");
     try { assert.match(reopened.doc.querySelector('[data-date="2026-12-11"]').textContent, /Quiz 3/); }
     finally { reopened.close(); }
+  } finally { ui.close(); }
+});
+
+test("the source workspace previews and saves all platforms without changing normal storage", async () => {
+  const seed = JSON.stringify({ version: 1, items: [], saved: [], dismissed: [] });
+  const ui = await open(seed, "http://localhost:3099/?simulation=sources#sources");
+  try {
+    const data = () => JSON.parse(ui.dom.window.localStorage.getItem("sources:campus-compass:v2"));
+    assert.match(ui.doc.querySelector(".sample-workspace-label").textContent, /Source demo/);
+    assert.equal(data().rawMessages.length, 0);
+    ui.click('[data-action="preview-source-sample"][data-source="all"]');
+    assert.equal(ui.doc.querySelectorAll(".source-sample-list li").length, 8);
+    assert.equal(data().rawMessages.length, 0);
+    ui.click('[data-action="add-source-samples"]');
+    assert.equal(data().rawMessages.length, 8);
+    assert.equal(data().items.length, 7);
+    assert.equal(ui.doc.querySelectorAll(".source-panel .status-pill.ready").length, 8);
+    ui.click('[data-action="preview-source-sample"][data-source="all"]');
+    ui.click('[data-action="add-source-samples"]');
+    assert.equal(data().rawMessages.length, 8);
+    ui.click('[data-view="notices"]');
+    assert.equal(ui.doc.querySelectorAll(".raw-card").length, 8);
+    assert.equal(ui.dom.window.localStorage.getItem("campus-compass:v1"), seed);
+    assert.equal(ui.dom.window.localStorage.getItem("campus-compass:v2"), null);
+    assert.deepEqual(ui.errors, []);
   } finally { ui.close(); }
 });

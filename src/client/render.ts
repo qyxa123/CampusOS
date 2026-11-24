@@ -10,6 +10,7 @@ import { activityPage, noticesPage, gradesPage, profilePanel, itemFields, itemEx
 import { assistant, calendarBoard, coursework, activityDeck, plannerModal } from "./planner-ui.ts";
 import { preferenceQuiz } from "./preference-quiz.ts";
 import { isCurrentNotice } from "../lib/notice-changes.ts";
+import { sourceModal, sources } from "./source-ui.ts";
 import { fieldEvidencePanel } from "./field-evidence.ts";
 export function esc(value: unknown): string { return escapeHTML(value); }
 
@@ -82,17 +83,6 @@ function feed(s: UIState): string {
     ${list.length ? `<div class="cards">${list.map(i => card(i, s)).join("")}</div>` : `<div class="empty-state">${icon(s.view === "saved" ? "bookmark" : "compass", 36)}<h3>${filtered ? "Nothing here just yet." : s.view === "saved" ? "A little space for your next discovery." : "Your campus starts here."}</h3><p>${filtered ? "Try another search or clear your filters." : s.view === "saved" ? "Tap the bookmark on any notice to keep it here." : "Import a notice to make this space your own."}</p>${action(filtered ? "clear-filters" : "import", filtered ? "Clear filters" : "Import your first notice", "button secondary")}</div>`}
     </section><aside class="right-rail">${comingUp(s)}</aside></div>`;
 }
-function sources(s: UIState): string {
-  const imported = s.data.items.filter(i => i.mode !== "example").length;
-  const sources = [
-    { key: "manual", icon: "file", name: "Your notices", status: "Ready to import", text: "Paste an email, group message, or announcement. Review the details before adding it.", action: "Import a notice" },
-    { key: "outlook", icon: "mail", name: "Outlook", status: "Not connected", text: "A place for your academic and campus emails. University authorization must be verified first.", action: "View connection details" },
-    { key: "groupme", icon: "people", name: "GroupMe", status: "Not connected", text: "Bring club and community updates into focus. An authorized GroupMe connection is a future integration.", action: "View connection details" },
-    { key: "campus", icon: "globe", name: "Campus websites", status: "Not connected", text: "Keep links to public campus notices. Automated retrieval is planned; links are not fetched in this version.", action: "View connection details" }
-  ];
-  return `<p class="page-intro">Start with the information you choose to share. Every notice keeps its original source.</p><div class="source-grid">${sources.map(v => `<section class="panel source-panel"><div class="source-top"><span class="source-logo ${v.key}">${icon(v.icon, 25)}</span><span class="status-pill ${v.key === "manual" ? "ready" : ""}"><span></span>${v.status}</span></div><h2>${v.name}</h2><p>${v.text}</p>${action(v.key === "manual" ? "import" : "source", `${v.action} ${icon("arrow", 16)}`, "button secondary", `data-source="${v.key}"`)}</section>`).join("")}</div>
-    <section class="panel data-panel"><div>${icon("layers", 24)}<h2>Your data, your space.</h2><p>${imported} imported notices · Saved in this browser on this device. No account or cloud sync is connected.</p></div><div class="data-actions">${action("export", `${icon("download", 16)} Export my data`, "button secondary")}${action("reset", "Reset local data", "text-button danger")}</div></section>`;
-}
 function preferences(s: UIState): string {
   return `<div class="preferences-content">${preferenceQuiz(s)}${balance(s)}${profilePanel(s)}<div class="preferences-footer"><span>${s.storageWritable ? `${icon("check", 14)} Saved automatically` : "Changes are temporary"}</span>${action("reset-preferences", "Reset preferences", "text-button preference-reset")}</div></div>`;
 }
@@ -118,7 +108,7 @@ function detailDialog(id: string, s: UIState): string {
   const url = safeUrl(i.sourceUrl);
   return `<span class="category-tag ${i.category}">${icon(i.category === "learning" ? "cap" : "leaf", 14)}${i.category.toUpperCase()}</span><h2 id="dialog-title">${esc(i.title)}</h2><p class="detail-summary">${esc(i.summary)}</p>
     ${i.pendingChange ? "" : `<div class="detail-facts"><span>${icon("calendar", 18)}<div><small>${i.deadline ? "DEADLINE" : "WHEN"}</small><b>${esc(prettyDay(i.deadline || i.date, s.now))} ${(i.deadline ? i.deadlineTime : i.time) ? `· ${prettyTime(i.deadline ? i.deadlineTime : i.time)} ET` : ""}</b></div></span><span>${icon("pin", 18)}<div><small>WHERE</small><b>${esc(i.location || "Not provided in the source")}</b></div></span></div>
-    <div class="extraction-notice">${icon("info", 18)}<p>${i.mode === "example" ? "This is fictional example content, not a verified campus event. The source link points to the organization’s website for real information." : i.mode === "ai" ? "AI-extracted details. Check the original notice before making plans." : "Locally extracted details. Check the original notice before making plans."}</p></div>`}
+    <div class="extraction-notice">${icon("info", 18)}<p>${i.mode === "example" ? "This is fictional example content." : i.mode === "ai" ? "AI-extracted details. Check the original notice before making plans." : "Locally extracted details. Check the original notice before making plans."}</p></div>`}
     ${itemExtra(i, s)}<h3 class="original-heading">Original notice <span>${esc(i.sourceName)}</span></h3><pre class="original-text">${esc(i.originalText)}</pre>
     <div class="detail-links">${url ? `<a class="button secondary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${i.mode === "example" ? "Visit organization website" : "Open original link"} ${icon("external", 15)}</a>` : '<span class="muted">No source link provided.</span>'}${action("save", `${icon("bookmark", 16)} ${saved ? "Saved" : "Save notice"}`, `button ${saved ? "secondary" : "primary"}`, `data-id="${esc(id)}" aria-pressed="${saved}"`)}</div>
     <div class="detail-dismiss">${action("dismiss", "Less like this · hide notice", "text-button", `data-id="${esc(id)}"`)}</div>`;
@@ -126,25 +116,16 @@ function detailDialog(id: string, s: UIState): string {
 function modal(s: UIState): string {
   const m = s.modal; if (!m) return "";
   let body = "";
-  const extra = plannerModal(s) ?? phaseModal(s);
+  const extra = plannerModal(s) ?? phaseModal(s) ?? sourceModal(s);
   if (extra !== null) body = extra;
   else if (m.type === "import") body = importDialog(m, s);
   else if (m.type === "detail") body = detailDialog(m.id, s);
   else if (m.type === "reset") body = `<div class="modal-eyebrow">YOUR LOCAL SPACE</div><h2 id="dialog-title">Start fresh?</h2><p class="detail-summary">This removes saved originals, derived items, grades, feedback, bookmarks and preferences from this browser. Example content will be restored.</p><p class="muted">You can export your data from Sources before resetting.</p><div class="dialog-actions">${action("close-modal", "Keep my data", "button secondary")}${action("confirm-reset", "Reset this browser’s data", "button danger-button")}</div>`;
-  else if (m.type === "source") {
-    const details: Record<string, [string, string, string]> = {
-      outlook: ["Outlook", "Not connected", "The planned connector uses Microsoft Graph with delegated, read-only email permissions. Penn State may restrict third-party consent, so this must be tested with an approved app registration. In this version you can paste a notice you choose to share."],
-      groupme: ["GroupMe", "Not connected", "The planned connector uses the official GroupMe API with your authorization. No account, access token, or group messages have been connected. You can paste a selected message using the importer."],
-      campus: ["Campus websites", "Not connected", "Automated retrieval is not implemented. You can paste public notice text and attach its original URL; the importer saves that link without requesting the website."]
-    };
-    const [name, status, text] = details[m.name] || details.campus;
-    body = `<div class="modal-eyebrow">SOURCE DETAILS</div><h2 id="dialog-title">${name}</h2><span class="status-pill">${status}</span><p class="detail-summary">${text}</p>${action("import", `Import a selected notice ${icon("arrow", 16)}`, "button primary")}`;
-  }
   return `<dialog id="app-dialog" class="app-dialog" aria-labelledby="dialog-title">${action("close-modal", icon("x", 21), "icon-button dialog-close", `aria-label="Close dialog" ${m.type === "import" && m.busy ? "disabled" : ""}`)}${s.storageWarning ? `<p class="form-error" role="alert">${esc(s.storageWarning)}</p>` : ""}${body}</dialog>`;
 }
 export function renderApp(s: UIState): string {
   const searchable = ["notices", "updates", "discover", "saved"].includes(s.view);
-  return `<div class="app-layout quiet-layout psu-layout ${s.data.planner?.collapsed ? "sidebar-collapsed" : ""}">${sidebar(s)}<main class="main-shell"><div class="page-content view-${s.view}"><header class="page-heading"><div class="page-title">${action("mobile-menu", icon("menu", 21), "icon-button mobile-menu", `aria-label="Toggle navigation" aria-expanded="${s.mobileNav}"`)}<h1 tabindex="-1">${viewNames[s.view]}</h1></div><div class="page-actions">${s.sampleMode ? '<span class="sample-workspace-label">Student example</span>' : ""}${searchable ? `<label class="search-box">${icon("search", 17)}<input id="campus-search" type="search" placeholder="Search" aria-label="Search notices" value="${esc(s.query)}" /></label>` : ""}${s.view === "preferences" ? action("navigate", `Done ${icon("arrow", 15)}`, "button primary small", 'data-view="activities" aria-label="Done, return to Activity"') : action("import", `${icon("plus", 16)} Import`, "button secondary small", 'aria-label="Import notice"')}</div></header>
+  return `<div class="app-layout quiet-layout psu-layout ${s.data.planner?.collapsed ? "sidebar-collapsed" : ""}">${sidebar(s)}<main class="main-shell"><div class="page-content view-${s.view}"><header class="page-heading"><div class="page-title">${action("mobile-menu", icon("menu", 21), "icon-button mobile-menu", `aria-label="Toggle navigation" aria-expanded="${s.mobileNav}"`)}<h1 tabindex="-1">${viewNames[s.view]}</h1></div><div class="page-actions">${s.sourceDemo ? '<span class="sample-workspace-label">Source demo</span><a class="text-button source-demo-exit" href="?#sources">Back to your workspace</a>' : s.sampleMode ? '<span class="sample-workspace-label">Student example</span>' : ""}${searchable ? `<label class="search-box">${icon("search", 17)}<input id="campus-search" type="search" placeholder="Search" aria-label="Search notices" value="${esc(s.query)}" /></label>` : ""}${s.view === "preferences" ? action("navigate", `Done ${icon("arrow", 15)}`, "button primary small", 'data-view="activities" aria-label="Done, return to Activity"') : s.sourceDemo ? "" : action("import", `${icon("plus", 16)} Import`, "button secondary small", 'aria-label="Import notice"')}</div></header>
     ${s.storageWarning || !s.storageWritable ? `<div class="storage-warning" role="alert">${esc(s.storageWarning || "Changes are temporary. Export your data to keep a copy.")} ${action("export", "Export / recovery copy", "text-button")}</div>` : ""}
     ${s.view === "today" ? dashboard(s) : s.view === "calendar" ? calendarPage(s, calendarBoard(s)) : s.view === "academics" ? coursework(s, true) : s.view === "activities" ? activityDeck(s) : s.view === "updates" ? activityPage(s) : s.view === "notices" ? noticesPage(s) : s.view === "grades" ? gradesPage(s) : s.view === "sources" ? sources(s) + simulationPanel(s) : s.view === "preferences" ? preferences(s) : feed(s)}
     </div></main>${assistant(s)}${modal(s)}${s.toast ? `<div class="toast" role="status">${icon("check", 17)}<span>${esc(s.toast)}</span>${s.undoId ? action("undo-dismiss", "Undo", "toast-undo") : ""}${action("close-toast", icon("x", 14), "icon-button", 'aria-label="Dismiss notification"')}</div>` : ""}</div>`;

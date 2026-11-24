@@ -1,3 +1,4 @@
+import { SAMPLE_SOURCES } from "../lib/sources.ts";
 import { isCalendarText, validateImport } from "../lib/validation.ts";
 import { extractCalendarFile } from "../lib/calendar-import.ts";
 import { extractLocal } from "./connectors/manual.ts";
@@ -28,7 +29,7 @@ export function isLocalRequest(request: Request): boolean {
 export function statusHandler(request: Request): Response {
   if (!isLocalRequest(request)) return json({ error: "This prototype is available only on localhost." }, 403);
   return json({ aiConfigured: Boolean(process.env.OPENAI_API_KEY), storage: "browser", authentication: false,
-    sources: { manual: "available", outlook: "not_connected", groupme: "not_connected", campusWeb: "not_connected" } });
+    sources: { manual: "available", ...Object.fromEntries(SAMPLE_SOURCES.map(source => [source.id, "not_connected"])) } });
 }
 const attempts = new Map<string, { count: number; since: number }>();
 function rateLimited(request: Request, operation: string): boolean {
