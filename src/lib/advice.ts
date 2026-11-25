@@ -1,4 +1,6 @@
 import { addDays, dayKey, prettyTime, validDay } from "./dates.ts";
+import { summarizeChoices } from "./preferences.ts";
+import type { LearnedPreferences } from "./preferences.ts";
 import { plannerEntries } from "./planner.ts";
 import type { AppData, Interest } from "./types.ts";
 
@@ -24,7 +26,7 @@ export interface AdviceInput {
   start: string;
   end: string;
   truncated: boolean;
-  preferences: { learning: number; interests: Interest[] };
+  preferences: { learning: number; interests: Interest[]; learned?: LearnedPreferences };
   facts: AdviceFact[];
 }
 export interface AdviceAnswer { text: string; references: number[]; }
@@ -100,7 +102,7 @@ export function buildAdviceInput(data: AppData, question: string, now: Date, inc
   // Preserve near-term commitments and upcoming coursework when a calendar is dense.
   const sources = [...available].sort((a, b) => priority(a.fact) - priority(b.fact)).slice(0, MAX_ADVICE_FACTS);
   return { input: { question, previousQuestion: isFollowUp ? previous?.question || null : null, today, date, start, end,
-    truncated: available.length > sources.length, preferences: { learning: data.preferences.learning, interests: data.preferences.interests },
+    truncated: available.length > sources.length, preferences: { learning: data.preferences.learning, interests: data.preferences.interests, learned: summarizeChoices(data.preferences) },
     facts: sources.map(source => source.fact) }, sources };
 }
 
@@ -143,7 +145,9 @@ export function localAdvice(input: AdviceInput): AdviceAnswer {
     const task = due.find(f => !f.needsReview);
     const tomorrow = nextDay.find(f => !f.needsReview);
     const study = quiz && !quiz.needsReview ? quiz : null;
-    const preferredTime = input.preferences.learning >= 70 && (task || sameDay.some(f => assessment(f) && !f.needsReview));
+    const { learning, learned } = input.preferences;
+    const favorsLearning = learning >= 70 || (learning >= 50 && learned?.emphasis === "learning");
+    const preferredTime = favorsLearning && (task || sameDay.some(f => assessment(f) && !f.needsReview));
     const recommendation = zh
       ? preferredTime ? "我会先安排好课业，再看还有没有时间去。" : "可以考虑短去，给已有安排留足时间。"
       : preferredTime ? "I’d make time for coursework first, then see if there’s room to go." : "A short visit could fit if you protect time for the plans below.";

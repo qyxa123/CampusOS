@@ -1,5 +1,5 @@
 import { INTERESTS } from "./types.ts";
-import type { CampusItem, PreferenceDecision, PreferenceFact, Preferences } from "./types.ts";
+import type { CampusItem, Interest, PreferenceDecision, PreferenceFact, Preferences } from "./types.ts";
 
 export const PREFERENCE_SCENARIOS: { id: string; prompt: string; left: PreferenceFact & { title: string; text: string; icon: string }; right: PreferenceFact & { title: string; text: string; icon: string } }[] = [
   { id: "talk-climbing", prompt: "A talk or a climb?", left: { title: "An AI talk", text: "Explore a new idea.", icon: "cap", category: "learning", interests: ["AI & tech"] }, right: { title: "Indoor climbing", text: "Move, recharge, try a new route.", icon: "mountain", category: "life", interests: ["Sports"] } },
@@ -30,16 +30,45 @@ export function normalizeChoices(value: unknown): Pick<Preferences, "scenarioAns
   }
   return { ...(Object.keys(answers).length ? { scenarioAnswers: answers } : {}), ...(decisions.length ? { decisions: decisions.slice(-30) } : {}) };
 }
+function* choicePairs(p: Preferences): Generator<[PreferenceFact, PreferenceFact]> {
+  for (const q of PREFERENCE_SCENARIOS) {
+    const answer = p.scenarioAnswers?.[q.id];
+    if (answer === "left" || answer === "right") yield [q[answer], q[answer === "left" ? "right" : "left"]];
+  }
+  for (const d of p.decisions || []) yield [d.chosen, d.other];
+}
+
 export function preferenceAffinity(item: PreferenceFact, p: Preferences): number {
   const similarity = (option: PreferenceFact) => (item.category === option.category ? 2 : 0) + Math.min(2, item.interests.filter(i => option.interests.includes(i)).length) * 8;
   let score = 0;
-  for (const q of PREFERENCE_SCENARIOS) {
-    const answer = p.scenarioAnswers?.[q.id];
-    if (answer === "left" || answer === "right") score += similarity(q[answer]) - similarity(q[answer === "left" ? "right" : "left"]);
-  }
-  for (const d of p.decisions || []) score += similarity(d.chosen) - similarity(d.other);
+  for (const [chosen, other] of choicePairs(p)) score += similarity(chosen) - similarity(other);
   return Math.max(-30, Math.min(30, score));
 }
+
+export interface LearnedPreferences {
+  emphasis: PreferenceFact["category"] | null;
+  interests: Interest[];
+}
+
+export function summarizeChoices(p: Preferences): LearnedPreferences | undefined {
+  const pairs = [...choicePairs(p)];
+  const balance = pairs.reduce((score, [chosen, other]) => score + (chosen.category === other.category ? 0 : chosen.category === "learning" ? 1 : -1), 0);
+  const interests = INTERESTS.map(interest => ({
+    interest, score: pairs.reduce((sum, [chosen, other]) => sum + Number(chosen.interests.includes(interest)) - Number(other.interests.includes(interest)), 0)
+  })).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score).slice(0, 3).map(entry => entry.interest);
+  const emphasis = balance >= 2 ? "learning" : balance <= -2 ? "life" : null;
+  return emphasis || interests.length ? { emphasis, interests } : undefined;
+}
+
+export function readLearnedPreferences(value: unknown): LearnedPreferences | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const v = value as Partial<LearnedPreferences>;
+  if (v.emphasis !== null && v.emphasis !== "learning" && v.emphasis !== "life") return undefined;
+  const interests = v.interests;
+  if (!Array.isArray(interests) || interests.length > 3 || interests.some(interest => !INTERESTS.includes(interest))) return undefined;
+  return { emphasis: v.emphasis, interests: [...new Set(interests)] };
+}
+
 export function rememberPreference(p: Preferences, key: string, chosen: PreferenceFact, other: PreferenceFact): void {
   const compact = (v: PreferenceFact): PreferenceFact => ({ category: v.category, interests: [...v.interests] });
   p.decisions = [...(p.decisions || []).filter(d => d.key !== key), { key, chosen: compact(chosen), other: compact(other) }].slice(-30);

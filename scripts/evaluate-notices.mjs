@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { combineNoticeExtraction, extractAI } from "../src/server/ai/extract.ts";
+import { aiProviderLabel } from "../src/server/ai/responses.ts";
 import { extractLocal } from "../src/server/connectors/manual.ts";
 import { evaluateImportance } from "../src/lib/importance.ts";
 import { newRawMessage } from "../src/lib/messages.ts";
@@ -8,11 +9,12 @@ import { evidenceMatches } from "../src/lib/evidence.ts";
 
 const samples = JSON.parse(await readFile(new URL("../tests/fixtures/notice-evaluation.json", import.meta.url), "utf8"));
 const live = process.argv.includes("--live");
-const model = process.env.OPENAI_MODEL || "gpt-4.1-mini";
-const hasModel = Boolean(process.env.OPENAI_API_KEY);
+const liveProvider = aiProviderLabel();
+const hasModel = Boolean(liveProvider);
 const now = new Date("2026-12-09T15:00:00Z");
 const realFetch = globalThis.fetch;
 const originalKey = process.env.OPENAI_API_KEY;
+const originalProvider = process.env.AI_PROVIDER;
 
 function mockResponse(sample) {
   if (sample.mock === "timeout") throw new DOMException("Simulated provider timeout", "TimeoutError");
@@ -50,6 +52,7 @@ try {
     let status = live && !hasModel ? "not run" : "completed";
     if (status !== "not run") {
       if (!live) {
+        process.env.AI_PROVIDER = "openai";
         process.env.OPENAI_API_KEY = "fictional-test-key";
         globalThis.fetch = async () => mockResponse(sample);
       }
@@ -67,6 +70,8 @@ try {
   }
 } finally {
   globalThis.fetch = realFetch;
+  if (originalProvider === undefined) delete process.env.AI_PROVIDER;
+  else process.env.AI_PROVIDER = originalProvider;
   if (originalKey === undefined) delete process.env.OPENAI_API_KEY;
   else process.env.OPENAI_API_KEY = originalKey;
 }
@@ -86,7 +91,7 @@ const metrics = Object.fromEntries(["rules", "ai", "combined"].map(path => {
     incorrect: sum("incorrect"), missingEvidence: sum("missingEvidence"), rejectedFields: counted.reduce((n, row) => n + row[path].rejected.length, 0),
     failures: counted.filter(row => row[path].status === "failed").length, empty: counted.filter(row => row[path].status === "empty").length }];
 }));
-const provider = !live ? "simulated Responses API" : hasModel ? `live model: ${model}` : "live model not run: OPENAI_API_KEY unconfigured";
+const provider = !live ? "simulated Responses API" : hasModel ? `live model: ${liveProvider}` : "live model not run: no AI provider configured";
 if (process.argv.includes("--json")) console.log(JSON.stringify({ provider, metrics, results }, null, 2));
 else {
   console.log(provider);

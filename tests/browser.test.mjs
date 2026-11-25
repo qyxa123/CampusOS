@@ -26,7 +26,7 @@ before(async () => {
   origin = `http://127.0.0.1:${port}`;
   server = spawn(process.execPath, [fileURLToPath(new URL("../node_modules/next/dist/bin/next", import.meta.url)),
     "start", "--hostname", "127.0.0.1", "--port", String(port)], {
-    cwd: fileURLToPath(new URL("../", import.meta.url)), env: { ...process.env, OPENAI_API_KEY: "" }, stdio: ["ignore", "pipe", "pipe"]
+    cwd: fileURLToPath(new URL("../", import.meta.url)), env: { ...process.env, AI_PROVIDER: "openai", OPENAI_API_KEY: "" }, stdio: ["ignore", "pipe", "pipe"]
   });
   let output = "";
   server.stdout.on("data", chunk => { output += chunk; });
@@ -406,5 +406,38 @@ test("Dashboard separates today from the week, and activities skip or preview be
     });
     assert.equal(mobileFits, true);
     await page.screenshot({ animations: "disabled", path: fileURLToPath(new URL("campusos-dashboard-mobile.png", results)) });
+  } finally { await page.close(); }
+});
+
+test("Compass previews masked request details and calls the online route only after confirmation", { timeout: 35_000 }, async () => {
+  const page = await openPage({ viewport: { width: 390, height: 844 } }, "/?simulation=weekend#calendar");
+  try {
+    // The picker and review are real UI. A simulated transport response avoids sending fixture text online.
+    await page.route("**/api/status", route => route.fulfill({ json: { aiConfigured: true, aiProvider: "DeepSeek" } }));
+    let requests = 0;
+    await page.route("**/api/advice", route => {
+      requests++;
+      return route.fulfill({ json: { text: "Sample model advice.", references: [1] } });
+    });
+    await page.reload();
+    await page.locator("#assistant-use-ai").check();
+    const question = "Should I go to a party this Saturday? Contact 814-555-0133 or student@example.com.";
+    const send = async () => {
+      await page.locator("#assistant-input").fill(question);
+      await page.getByRole("button", { name: "Send to Compass" }).click();
+      return page.getByRole("dialog", { name: "Review before sending" });
+    };
+    let dialog = await send();
+    assert.match(await dialog.textContent(), /DeepSeek/);
+    assert.match(await dialog.locator("pre").textContent(), /\[phone or identifier\].*\[email\]/);
+    assert.doesNotMatch(await dialog.locator("pre").textContent(), /555-0133|student@example\.com/);
+    assert.equal(requests, 0);
+    await dialog.getByRole("button", { name: "Use local" }).click();
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(requests, 0);
+    dialog = await send();
+    await dialog.getByRole("button", { name: "Send to AI" }).click();
+    await page.getByText("Sample model advice.", { exact: true }).waitFor();
+    assert.equal(requests, 1);
   } finally { await page.close(); }
 });

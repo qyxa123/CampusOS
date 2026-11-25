@@ -589,3 +589,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .activity-preview-details dt{font-size:12px;font-weight:650;color:#536681}
 .activity-preview-details dd{font-size:14px;color:#153a61;overflow-wrap:anywhere}
 .activity-preview-original summary{cursor:pointer;font-size:13px;font-weight:600;margin:12px 0 8px}
+
+.app-dialog.ai-review{margin:auto;color:#001e44;background:#fff;border-color:#dfe5ee}
+.ai-review .detail-summary{color:#385273}
+.ai-review .original-text{color:#385273;background:#f4f7fb;max-height:min(42dvh,360px)}

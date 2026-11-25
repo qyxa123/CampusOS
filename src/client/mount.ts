@@ -13,6 +13,7 @@ import { completeSourceSamples, createSourceDemoData, prepareSourceSamples, sour
 import { findSampleSource, SAMPLE_SOURCES } from "../lib/sources.ts";
 import { simulatedCheck, SIMULATION_SCENARIOS } from "../lib/reconciliation.ts";
 import { isAcademic, parsePlannerRequest, validatePersonalEvent } from "../lib/planner.ts";
+import { adviceModelInput, noticeModelInput, preferenceModelInput } from "../lib/model-privacy.ts";
 import { buildAdviceInput, isAdviceQuestion, localAdvice, readAdviceAnswer } from "../lib/advice.ts";
 import type { AdviceInput } from "../lib/advice.ts";
 import { gradeResult, visibleCalendarEntries } from "./phase1.ts";
@@ -29,7 +30,7 @@ import type { AssistantMessage, ImportModal, UIState } from "./state.ts";
 
 export interface CampusTransport {
   extract: (input: ImportInput, signal: AbortSignal) => Promise<ExtractResult>;
-  status: (signal: AbortSignal) => Promise<{ aiConfigured: boolean }>;
+  status: (signal: AbortSignal) => Promise<{ aiConfigured: boolean; aiProvider?: string }>;
   advise?: (input: AdviceInput, signal: AbortSignal) => Promise<unknown>;
   interpretPreferences?: (description: string, signal: AbortSignal) => Promise<unknown>;
 }
@@ -91,6 +92,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
   let disposed = false; let request: AbortController | null = null; let recognition: VoiceRecognition | null = null;
   let adviceRequest: AbortController | null = null;
   let preferenceRequest: AbortController | null = null;
+  let cancelAIReview: (() => void) | undefined;
   let lastAdvice: Pick<AdviceInput, "question" | "date"> | undefined;
   const statusRequest = new AbortController(); const timers = new Set<ReturnType<typeof setTimeout>>(); const objectURLs = new Set<string>();
   let modalOpener: { action?: string; id?: string; date?: string; view?: string; source?: string } | null = null;
@@ -157,6 +159,44 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     const body = root.querySelector(".assistant-body");
     if (body) body.scrollTop = body.scrollHeight;
   }
+  function reviewOnlineRequest(preview: string): Promise<boolean> {
+    if (cancelAIReview || disposed) return Promise.resolve(false);
+    const dialog = document.createElement("dialog");
+    dialog.className = "app-dialog ai-review";
+    dialog.setAttribute("aria-labelledby", "ai-review-title");
+    dialog.innerHTML = `<h2 id="ai-review-title">Review before sending</h2>
+      <p class="detail-summary"></p><pre class="original-text" tabindex="0" aria-label="Information to send"></pre>
+      <div class="dialog-actions"><button type="button" class="button secondary" autofocus>Use local</button><button type="button" class="button primary">Send to AI</button></div>`;
+    dialog.querySelector("p")!.textContent = `This is the information ${s.aiProvider || "the configured model"} will receive. Check for names or other details you want to keep private. Choose Use local to keep this request on this device.`;
+    dialog.querySelector("pre")!.textContent = preview;
+    const [local, send] = dialog.querySelectorAll("button");
+    document.body.append(dialog);
+    return new Promise(resolve => {
+      const finish = (confirmed: boolean) => {
+        cancelAIReview = undefined;
+        if (dialog.open) dialog.close();
+        dialog.remove();
+        resolve(confirmed);
+      };
+      cancelAIReview = () => finish(false);
+      local.addEventListener("click", cancelAIReview);
+      send.addEventListener("click", () => finish(true));
+      dialog.addEventListener("cancel", event => { event.preventDefault(); finish(false); });
+      try { dialog.showModal(); } catch { finish(false); }
+    });
+  }
+  function reviewAdvice(input: AdviceInput): Promise<boolean> {
+    const { question, previousQuestion, facts, preferences, start, end } = adviceModelInput(input);
+    const { learning, interests, learned } = preferences;
+    const plans = facts.map(f => [`#${f.number} ${f.kind.replaceAll("_", " ")}`, f.date, f.time, f.endDate, f.endTime,
+      f.deadline && "due", f.needsReview && "details need review", f.example && "example"].filter(Boolean).join(" · "));
+    return reviewOnlineRequest([
+      question, previousQuestion && `Earlier question: ${previousQuestion}`,
+      `Preferences: ${learning}% coursework${interests.length ? ` · ${interests.join(", ")}` : ""}.`,
+      learned && `From your choices: ${[learned.emphasis === "learning" ? "coursework" : learned.emphasis === "life" ? "campus life" : null, ...learned.interests].filter(Boolean).join(", ")}.`,
+      `Schedule window: ${start} to ${end}`, plans.length ? plans.join("\n") : "No schedule entries."
+    ].filter(Boolean).join("\n\n"));
+  }
   async function sendAssistant(text: string) {
     const question = text.trim().slice(0, 2000);
     if (!question || s.assistantBusy) return;
@@ -177,7 +217,8 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     lastAdvice = { question: input.previousQuestion || question, date: input.date };
     let answer = localAdvice(input);
     let mode: "local" | "ai" | "fallback" = "local";
-    if (s.assistantUseAI && s.aiConfigured && transport.advise) {
+    if (s.assistantUseAI && s.aiConfigured && transport.advise && await reviewAdvice(input)) {
+      if (disposed) return;
       const currentRequest = new AbortController();
       adviceRequest = currentRequest;
       const timeout = later(() => currentRequest.abort(), 45000);
@@ -199,6 +240,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
       adviceRequest = null;
       s.assistantBusy = false;
     }
+    if (disposed) return;
     addChat("assistant", answer.text, { mode, sources: answer.references.map(number => sources[number - 1]) });
     render();
     scrollChat();
@@ -322,7 +364,8 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     const local = interpretPreferenceDescription(description);
     let proposal = local;
     let mode: "local" | "ai" = "local";
-    if (description && fields.has("useAI") && s.aiConfigured && transport.interpretPreferences) {
+    if (description && fields.has("useAI") && s.aiConfigured && transport.interpretPreferences && await reviewOnlineRequest(preferenceModelInput(description).description)) {
+      if (disposed || s.view !== "preferences") return;
       const controller = new AbortController();
       preferenceRequest = controller;
       const timeout = later(() => controller.abort(), 30000);
@@ -342,6 +385,7 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
       s.preferenceBusy = false;
       if (mode === "local") toast("Used the local interpretation.");
     }
+    if (disposed || s.view !== "preferences") return;
     const current = s.data.preferences;
     const next = { ...current, learning: proposal.learning ?? current.learning,
       interests: proposal.interests.length ? proposal.interests : current.interests,
@@ -777,6 +821,13 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     event.preventDefault(); if (s.modal?.type !== "import" || s.modal.busy) return;
     const m = s.modal; try { m.form = validateImport(m.form); } catch (error) { m.error = (error as Error).message; render(); return; }
     const calendar = isCalendarText(m.form.text);
+    let useAI = false;
+    if (!calendar && m.form.useAI && s.aiConfigured) {
+      const { notices, publishedAt, sourceTimezone } = noticeModelInput(m.form);
+      const publication = publishedAt ? `Published: ${publishedAt}` : "";
+      useAI = await reviewOnlineRequest([publication, sourceTimezone, ...notices.map(notice => notice.text)].filter(Boolean).join("\n\n"));
+      if (disposed || s.modal !== m) return;
+    }
     const identity = { example: m.example, sourceMessageId: m.sourceMessageId, sourceVersion: m.sourceVersion };
     const previous = s.data.rawMessages.find(r => r.id === m.rawId);
     if (previous && !sameOriginal(previous, m.form, identity)) { m.previousVersionId = previous.id; m.rawId = null; }
@@ -795,8 +846,8 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
     raw.status = "processing"; raw.error = null; persist(); m.busy = true; m.error = ""; render();
     request = new AbortController(); const currentRequest = request; const timeout = later(() => currentRequest.abort(), 45000);
     try {
-      const result: ExtractResult = calendar ? extractCalendarFile(m.form, new Date()) : await transport.extract(m.form, currentRequest.signal).catch(error => {
-        if (!m.form.useAI) throw error;
+      const result: ExtractResult = calendar ? extractCalendarFile(m.form, new Date()) : await transport.extract({ ...m.form, useAI }, currentRequest.signal).catch(error => {
+        if (!useAI) throw error;
         return { items: extractLocal(m.form), mode: "local", aiStatus: "failed", warnings: ["AI could not finish. Local extraction completed."] };
       });
       if (disposed || s.modal !== m) return;
@@ -828,6 +879,6 @@ export function mountCampusApp(root: HTMLElement, transport: CampusTransport = s
   window.addEventListener("hashchange", onHashChange);
   const clock = setInterval(() => { s.now = new Date(); if (!s.modal && !s.listening && !root.querySelector(".workspace-menu[open]") && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName || "")) render(); }, 60000);
   if (!repository.warning) persist(); render();
-  if (!sourceDemo) transport.status(statusRequest.signal).then(status => { if (disposed) return; s.aiConfigured = status?.aiConfigured === true; if (!s.modal) render(); }).catch(() => {});
-  return () => { disposed = true; request?.abort(); adviceRequest?.abort(); preferenceRequest?.abort(); statusRequest.abort(); stopVoice(); clearInterval(clock); for (const timer of timers) clearTimeout(timer); for (const url of objectURLs) URL.revokeObjectURL(url); root.removeEventListener("click", onClick); root.removeEventListener("input", onInput); root.removeEventListener("change", onChange); root.removeEventListener("submit", onSubmit); root.removeEventListener("cancel", onCancel, true); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", onHashChange); };
+  if (!sourceDemo) transport.status(statusRequest.signal).then(status => { if (disposed) return; s.aiConfigured = status?.aiConfigured === true; s.aiProvider = status?.aiProvider; if (!s.modal) render(); }).catch(() => {});
+  return () => { disposed = true; cancelAIReview?.(); request?.abort(); adviceRequest?.abort(); preferenceRequest?.abort(); statusRequest.abort(); stopVoice(); clearInterval(clock); for (const timer of timers) clearTimeout(timer); for (const url of objectURLs) URL.revokeObjectURL(url); root.removeEventListener("click", onClick); root.removeEventListener("input", onInput); root.removeEventListener("change", onChange); root.removeEventListener("submit", onSubmit); root.removeEventListener("cancel", onCancel, true); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", onHashChange); };
 }

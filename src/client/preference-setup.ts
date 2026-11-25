@@ -1,5 +1,5 @@
 import { MAX_PREFERENCE_DESCRIPTION } from "../lib/preference-setup.ts";
-import { PREFERENCE_SCENARIOS } from "../lib/preferences.ts";
+import { PREFERENCE_SCENARIOS, summarizeChoices } from "../lib/preferences.ts";
 import type { UIState } from "./state.ts";
 import { action, esc } from "./html.ts";
 import { icon } from "./icons.ts";
@@ -29,7 +29,7 @@ function describe(s: UIState): string {
       <label class="setup-check"><input id="setup-grade-guidance" name="gradeGuidance" type="checkbox" ${s.preferenceGradeGuidance ? "checked" : ""} ${s.preferenceBusy ? "disabled" : ""}/>
         <span><strong>Use my grades for optional guidance</strong><small>You can import your own grades later to try What-if scenarios.</small></span></label>
       ${s.aiConfigured ? `<label class="setup-check"><input id="setup-use-ai" name="useAI" type="checkbox" ${s.preferenceUseAI ? "checked" : ""} ${s.preferenceBusy ? "disabled" : ""}/>
-        <span><strong>Use AI to interpret my description</strong><small>Send this description to the configured model.</small></span></label>` : ""}
+        <span><strong>Use AI to interpret my description</strong><small>Review the redacted description before sending to ${esc(s.aiProvider || "the configured model")}.</small></span></label>` : ""}
       ${s.preferenceError ? `<p class="form-error" role="alert">${esc(s.preferenceError)}</p>` : ""}
       <button type="submit" class="button primary" ${s.preferenceBusy ? "disabled" : ""}>${s.preferenceBusy ? "Interpreting description…" : `Continue to quick choices ${icon("arrow", 16)}`}</button>
     </form>
@@ -39,6 +39,7 @@ function describe(s: UIState): string {
 function summary(s: UIState): string {
   const preferences = s.data.preferences;
   const setup = preferences.setup;
+  const learned = summarizeChoices(preferences);
   const emphasis = preferences.learning >= 65 ? "More emphasis on coursework" : preferences.learning <= 35 ? "More emphasis on campus life" : "Room for academics and campus life";
   return `<section class="panel preference-setup" aria-labelledby="preference-setup-title">
     <h2 id="preference-setup-title" tabindex="-1">Your campus preferences</h2>
@@ -49,7 +50,7 @@ function summary(s: UIState): string {
     <label class="setup-check"><input id="grade-guidance" type="checkbox" ${setup?.gradeGuidance ? "checked" : ""}/><span><strong>Use my grades for guidance</strong><small>Import grades you choose to use for What-if calculations.</small></span></label>
     ${setup?.gradeGuidance ? action("navigate", `Open Grade What-if ${icon("arrow", 15)}`, "button secondary", 'data-view="grades"') : ""}
     <details id="preference-learning" class="preference-details setup-prompts"><summary>What shapes your suggestions</summary>
-      <div class="learning-details"><p>${PREFERENCE_SCENARIOS.filter(q => preferences.scenarioAnswers?.[q.id]).length} quick choices and ${preferences.decisions?.length || 0} remembered activity decisions. Exams and deadlines stay visible.</p>${action("clear-choice-learning", "Clear choices", "text-button")}</div></details>
+      <div class="learning-details"><p>${PREFERENCE_SCENARIOS.filter(q => preferences.scenarioAnswers?.[q.id]).length} quick choices and ${preferences.decisions?.length || 0} remembered activity decisions. Exams and deadlines stay visible.</p>${learned?.interests.length ? `<p>Your choices often favor ${learned.interests.map(esc).join(", ")}.</p>` : ""}${learned?.emphasis ? `<p>When plans conflict, your choices tend to favor ${learned.emphasis === "learning" ? "coursework" : "campus life"}.</p>` : ""}${action("clear-choice-learning", "Clear choices", "text-button")}</div></details>
   </section>`;
 }
 

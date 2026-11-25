@@ -73,3 +73,16 @@ test("a Canvas calendar keeps exact source text, shifts UTC to Eastern, and dist
   assert.equal(context.input.facts.length, 1);
   assert.deepEqual(localAdvice(context.input).references, [1]);
 });
+
+test("Compass uses remembered choices as a tie-breaker and respects explicit preferences", () => {
+  const data = createStudentExample(now, true);
+  const ask = () => localAdvice(buildAdviceInput(data, question, now, true).input);
+  assert.match(ask().text, /可以考虑短去/);
+  data.preferences.scenarioAnswers = { "career-community": "left", "review-rehearsal": "left" };
+  assert.match(ask().text, /先安排好课业/);
+  data.preferences.learning = 30;
+  assert.match(ask().text, /可以考虑短去/);
+  data.preferences.learning = 50;
+  delete data.preferences.scenarioAnswers;
+  assert.match(ask().text, /可以考虑短去/);
+});

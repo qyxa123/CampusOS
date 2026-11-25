@@ -589,6 +589,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .activity-preview-details dt{font-size:12px;font-weight:650;color:#536681}
 .activity-preview-details dd{font-size:14px;color:#153a61;overflow-wrap:anywhere}
 .activity-preview-original summary{cursor:pointer;font-size:13px;font-weight:600;margin:12px 0 8px}
+
+.app-dialog.ai-review{margin:auto;color:#001e44;background:#fff;border-color:#dfe5ee}
+.ai-review .detail-summary{color:#385273}
+.ai-review .original-text{color:#385273;background:#f4f7fb;max-height:min(42dvh,360px)}
 </style></head><body><div id="app"><div class="boot">Finding your campus compass…</div></div><script>"use strict";
 const __campusModules = Object.create(null);
 __campusModules["src/lib/dates.ts"] = (() => {
@@ -1131,7 +1135,7 @@ return { MAX_PREFERENCE_DESCRIPTION, interpretPreferenceDescription, readPrefere
 })();
 __campusModules["src/lib/preferences.ts"] = (() => {
 const {  INTERESTS  } = __campusModules["src/lib/types.ts"];
-                                                                                              
+                                                                                                        
 
 const PREFERENCE_SCENARIOS                                                                                                                                                                                = [
   { id: "talk-climbing", prompt: "A talk or a climb?", left: { title: "An AI talk", text: "Explore a new idea.", icon: "cap", category: "learning", interests: ["AI & tech"] }, right: { title: "Indoor climbing", text: "Move, recharge, try a new route.", icon: "mountain", category: "life", interests: ["Sports"] } },
@@ -1162,23 +1166,52 @@ function normalizeChoices(value         )                                       
   }
   return { ...(Object.keys(answers).length ? { scenarioAnswers: answers } : {}), ...(decisions.length ? { decisions: decisions.slice(-30) } : {}) };
 }
+function* choicePairs(p             )                                              {
+  for (const q of PREFERENCE_SCENARIOS) {
+    const answer = p.scenarioAnswers?.[q.id];
+    if (answer === "left" || answer === "right") yield [q[answer], q[answer === "left" ? "right" : "left"]];
+  }
+  for (const d of p.decisions || []) yield [d.chosen, d.other];
+}
+
 function preferenceAffinity(item                , p             )         {
   const similarity = (option                ) => (item.category === option.category ? 2 : 0) + Math.min(2, item.interests.filter(i => option.interests.includes(i)).length) * 8;
   let score = 0;
-  for (const q of PREFERENCE_SCENARIOS) {
-    const answer = p.scenarioAnswers?.[q.id];
-    if (answer === "left" || answer === "right") score += similarity(q[answer]) - similarity(q[answer === "left" ? "right" : "left"]);
-  }
-  for (const d of p.decisions || []) score += similarity(d.chosen) - similarity(d.other);
+  for (const [chosen, other] of choicePairs(p)) score += similarity(chosen) - similarity(other);
   return Math.max(-30, Math.min(30, score));
 }
+
+                                     
+                                              
+                        
+ 
+
+function summarizeChoices(p             )                                 {
+  const pairs = [...choicePairs(p)];
+  const balance = pairs.reduce((score, [chosen, other]) => score + (chosen.category === other.category ? 0 : chosen.category === "learning" ? 1 : -1), 0);
+  const interests = INTERESTS.map(interest => ({
+    interest, score: pairs.reduce((sum, [chosen, other]) => sum + Number(chosen.interests.includes(interest)) - Number(other.interests.includes(interest)), 0)
+  })).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score).slice(0, 3).map(entry => entry.interest);
+  const emphasis = balance >= 2 ? "learning" : balance <= -2 ? "life" : null;
+  return emphasis || interests.length ? { emphasis, interests } : undefined;
+}
+
+function readLearnedPreferences(value         )                                 {
+  if (!value || typeof value !== "object") return undefined;
+  const v = value                               ;
+  if (v.emphasis !== null && v.emphasis !== "learning" && v.emphasis !== "life") return undefined;
+  const interests = v.interests;
+  if (!Array.isArray(interests) || interests.length > 3 || interests.some(interest => !INTERESTS.includes(interest))) return undefined;
+  return { emphasis: v.emphasis, interests: [...new Set(interests)] };
+}
+
 function rememberPreference(p             , key        , chosen                , other                )       {
   const compact = (v                )                 => ({ category: v.category, interests: [...v.interests] });
   p.decisions = [...(p.decisions || []).filter(d => d.key !== key), { key, chosen: compact(chosen), other: compact(other) }].slice(-30);
 }
 function activityFact(item            )                 { return { category: item.category, interests: item.interests }; }
 
-return { PREFERENCE_SCENARIOS, normalizeChoices, preferenceAffinity, rememberPreference, activityFact };
+return { PREFERENCE_SCENARIOS, normalizeChoices, preferenceAffinity, summarizeChoices, readLearnedPreferences, rememberPreference, activityFact };
 })();
 __campusModules["src/lib/evidence.ts"] = (() => {
 const {  EVIDENCE_FIELDS  } = __campusModules["src/lib/types.ts"];
@@ -2387,8 +2420,55 @@ function simulatedCheck(scenario                    )                  {
 
 return { reconcileSource, SIMULATION_SCENARIOS, simulatedCheck };
 })();
+__campusModules["src/lib/model-privacy.ts"] = (() => {
+                                               
+const {  noticeBlocks  } = __campusModules["src/lib/evidence.ts"];
+const {  publication  } = __campusModules["src/lib/source-time.ts"];
+                                              
+
+function redactModelText(text        )         {
+  return text
+    .replace(/(^|\n)([ \t]*(?:from|to|cc|bcc|reply-to|sent by|name|preferred name|mailing address|home address|sender|recipient|姓名|寄件人|收件人|住址)\s*[:：])[ \t]*[^\r\n]+/gi, "$1$2 [redacted]")
+    .replace(/(?:https?:\/\/|www\.|mailto:)[^\s<>"'，。；！？]+/gi, "[link]")
+    .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu, "[email]")
+    .replace(/(^|[\s(])@[a-z0-9_.-]+/gi, "$1[handle]")
+    .replace(/(?<!\d)(?:\+?1[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]?\d{3}[ .-]?\d{4}(?!\d)|(?<!\d)(?:\+?86[ .-]?)?1[3-9]\d{9}(?!\d)/g, "[phone or identifier]")
+    .replace(/\b\d{3}-\d{2}-\d{4}\b/g, "[identifier]")
+    .replace(/((?:\b(?:student\s*(?:id|number)|psu\s*id|access\s*id|account\s*(?:id|number)|verification\s*code|passcode|password|api[ -]?key|one[ -]?time code)\b|学号|验证码|密码)\s*(?:is\b\s*|[:：#=]\s*)?)[\p{L}\p{N}._+/=-]{4,}/giu, "$1[redacted]")
+    .replace(/\b\d{1,6}\s+(?:[\p{L}\p{N}.'-]+\s+){1,5}(?:street|st\.?|road|rd\.?|avenue|ave\.?|drive|dr\.?|lane|ln\.?|court|ct\.?|boulevard|blvd\.?|way)\b/giu, "[street address]")
+    .replace(/(\b(?:GPA|grade point average)\b|绩点)\s*(?:target|goal|of|is|目标|[:：])?\s*\d(?:\.\d{1,3})?/gi, "$1 [redacted]")
+    .replace(/((?:\b(?:current grade|actual grade|final grade|exam score|quiz score|my grade|my score)\b|成绩|分数)\s*(?:is\b|of\b|为|是|[:：])?\s*)(?:\d{1,3}(?:\.\d+)?(?:[ \t]*(?:%|\/[ \t]*\d{1,3}))?|[A-F][+-]?\b)/gi, "$1[redacted]");
+}
+
+function adviceModelInput(input             ) {
+  const { question, previousQuestion, today, date, start, end, truncated, preferences, facts } = input;
+  return {
+    question: redactModelText(question), previousQuestion: previousQuestion ? redactModelText(previousQuestion) : null,
+    today, date, start, end, truncated,
+    preferences: { learning: preferences.learning, interests: preferences.interests, learned: preferences.learned },
+    facts: facts.map(({ kind, date, time, endDate, endTime, deadline, example, needsReview }, index) =>
+      ({ number: index + 1, kind, date, time, endDate, endTime, deadline, example, needsReview }))
+  };
+}
+
+function preferenceModelInput(description        ) {
+  return { description: redactModelText(description) };
+}
+
+function noticeModelInput(input             , blocks = noticeBlocks(input.text)) {
+  return {
+    notices: blocks.map((block, noticeIndex) => ({ noticeIndex, text: redactModelText(block.quote) })),
+    publishedAt: publication(input)?.instant || null,
+    sourceTimezone: input.sourceTimezone || null
+  };
+}
+
+return { redactModelText, adviceModelInput, preferenceModelInput, noticeModelInput };
+})();
 __campusModules["src/lib/advice.ts"] = (() => {
 const {  addDays, dayKey, prettyTime, validDay  } = __campusModules["src/lib/dates.ts"];
+const {  summarizeChoices  } = __campusModules["src/lib/preferences.ts"];
+                                                           
 const {  plannerEntries  } = __campusModules["src/lib/planner.ts"];
                                                     
 
@@ -2414,7 +2494,7 @@ const ADVICE_KINDS = ["course", "activity", "personal", "assignment", "deadline"
                 
               
                      
-                                                           
+                                                                                         
                       
  
                                                                      
@@ -2490,7 +2570,7 @@ function buildAdviceInput(data         , question        , now      , includeExa
   // Preserve near-term commitments and upcoming coursework when a calendar is dense.
   const sources = [...available].sort((a, b) => priority(a.fact) - priority(b.fact)).slice(0, MAX_ADVICE_FACTS);
   return { input: { question, previousQuestion: isFollowUp ? previous?.question || null : null, today, date, start, end,
-    truncated: available.length > sources.length, preferences: { learning: data.preferences.learning, interests: data.preferences.interests },
+    truncated: available.length > sources.length, preferences: { learning: data.preferences.learning, interests: data.preferences.interests, learned: summarizeChoices(data.preferences) },
     facts: sources.map(source => source.fact) }, sources };
 }
 
@@ -2533,7 +2613,9 @@ function localAdvice(input             )               {
     const task = due.find(f => !f.needsReview);
     const tomorrow = nextDay.find(f => !f.needsReview);
     const study = quiz && !quiz.needsReview ? quiz : null;
-    const preferredTime = input.preferences.learning >= 70 && (task || sameDay.some(f => assessment(f) && !f.needsReview));
+    const { learning, learned } = input.preferences;
+    const favorsLearning = learning >= 70 || (learning >= 50 && learned?.emphasis === "learning");
+    const preferredTime = favorsLearning && (task || sameDay.some(f => assessment(f) && !f.needsReview));
     const recommendation = zh
       ? preferredTime ? "我会先安排好课业，再看还有没有时间去。" : "可以考虑短去，给已有安排留足时间。"
       : preferredTime ? "I’d make time for coursework first, then see if there’s room to go." : "A short visit could fit if you protect time for the plans below.";
@@ -3242,7 +3324,7 @@ function assistant(s         )         {
   </div>`;
   const modeControl = s.aiConfigured
     ? `<label class="assistant-ai-option"><input id="assistant-use-ai" type="checkbox" ${s.assistantUseAI ? "checked" : ""} ${s.assistantBusy ? "disabled" : ""}/>
-      <span>Use AI <small>Sends your question and relevant schedule details to OpenAI.</small></span></label>`
+      <span>Use AI <small>Review the redacted question and schedule details before sending to ${esc(s.aiProvider || "the configured model")}.</small></span></label>`
     : '<p class="assistant-disclosure">Schedule checks use saved plans and coursework on this device.</p>';
   return `<div class="assistant-shell is-open"><section class="assistant-panel" role="region" aria-label="Compass planning assistant">
     <header class="assistant-header"><div><h2>Compass</h2></div>${action("assistant-toggle", icon("x", 18), "icon-button", 'aria-label="Close assistant"')}</header>
@@ -3341,7 +3423,7 @@ return { preferenceQuiz };
 })();
 __campusModules["src/client/preference-setup.ts"] = (() => {
 const {  MAX_PREFERENCE_DESCRIPTION  } = __campusModules["src/lib/preference-setup.ts"];
-const {  PREFERENCE_SCENARIOS  } = __campusModules["src/lib/preferences.ts"];
+const {  PREFERENCE_SCENARIOS, summarizeChoices  } = __campusModules["src/lib/preferences.ts"];
                                           
 const {  action, esc  } = __campusModules["src/client/html.ts"];
 const {  icon  } = __campusModules["src/client/icons.ts"];
@@ -3371,7 +3453,7 @@ function describe(s         )         {
       <label class="setup-check"><input id="setup-grade-guidance" name="gradeGuidance" type="checkbox" ${s.preferenceGradeGuidance ? "checked" : ""} ${s.preferenceBusy ? "disabled" : ""}/>
         <span><strong>Use my grades for optional guidance</strong><small>You can import your own grades later to try What-if scenarios.</small></span></label>
       ${s.aiConfigured ? `<label class="setup-check"><input id="setup-use-ai" name="useAI" type="checkbox" ${s.preferenceUseAI ? "checked" : ""} ${s.preferenceBusy ? "disabled" : ""}/>
-        <span><strong>Use AI to interpret my description</strong><small>Send this description to the configured model.</small></span></label>` : ""}
+        <span><strong>Use AI to interpret my description</strong><small>Review the redacted description before sending to ${esc(s.aiProvider || "the configured model")}.</small></span></label>` : ""}
       ${s.preferenceError ? `<p class="form-error" role="alert">${esc(s.preferenceError)}</p>` : ""}
       <button type="submit" class="button primary" ${s.preferenceBusy ? "disabled" : ""}>${s.preferenceBusy ? "Interpreting description…" : `Continue to quick choices ${icon("arrow", 16)}`}</button>
     </form>
@@ -3381,6 +3463,7 @@ function describe(s         )         {
 function summary(s         )         {
   const preferences = s.data.preferences;
   const setup = preferences.setup;
+  const learned = summarizeChoices(preferences);
   const emphasis = preferences.learning >= 65 ? "More emphasis on coursework" : preferences.learning <= 35 ? "More emphasis on campus life" : "Room for academics and campus life";
   return `<section class="panel preference-setup" aria-labelledby="preference-setup-title">
     <h2 id="preference-setup-title" tabindex="-1">Your campus preferences</h2>
@@ -3391,7 +3474,7 @@ function summary(s         )         {
     <label class="setup-check"><input id="grade-guidance" type="checkbox" ${setup?.gradeGuidance ? "checked" : ""}/><span><strong>Use my grades for guidance</strong><small>Import grades you choose to use for What-if calculations.</small></span></label>
     ${setup?.gradeGuidance ? action("navigate", `Open Grade What-if ${icon("arrow", 15)}`, "button secondary", 'data-view="grades"') : ""}
     <details id="preference-learning" class="preference-details setup-prompts"><summary>What shapes your suggestions</summary>
-      <div class="learning-details"><p>${PREFERENCE_SCENARIOS.filter(q => preferences.scenarioAnswers?.[q.id]).length} quick choices and ${preferences.decisions?.length || 0} remembered activity decisions. Exams and deadlines stay visible.</p>${action("clear-choice-learning", "Clear choices", "text-button")}</div></details>
+      <div class="learning-details"><p>${PREFERENCE_SCENARIOS.filter(q => preferences.scenarioAnswers?.[q.id]).length} quick choices and ${preferences.decisions?.length || 0} remembered activity decisions. Exams and deadlines stay visible.</p>${learned?.interests.length ? `<p>Your choices often favor ${learned.interests.map(esc).join(", ")}.</p>` : ""}${learned?.emphasis ? `<p>When plans conflict, your choices tend to favor ${learned.emphasis === "learning" ? "coursework" : "campus life"}.</p>` : ""}${action("clear-choice-learning", "Clear choices", "text-button")}</div></details>
   </section>`;
 }
 
@@ -3570,7 +3653,7 @@ function importDialog(m             , s         )         {
     <label class="import-example"><input name="example" type="checkbox" ${m.example ? "checked" : ""} /> Mark as a fictional example</label>
     <label>Original link <span class="optional">optional · saved as a reference, not fetched</span><input name="sourceUrl" type="url" placeholder="https://…" value="${esc(m.form.sourceUrl || "")}" /></label>
     <details id="source-metadata" class="source-metadata" ${m.form.course || m.form.section || m.form.publishedLocal || m.form.sourceTimezone ? "open" : ""}><summary>Course, section &amp; source publication</summary><p class="module-note">Add publication time and time zone to interpret phrases such as “tomorrow.”</p><div class="form-row"><label>Course<input name="course" value="${esc(m.form.course)}" placeholder="e.g. DEMO 101" maxlength="100" /></label><label>Section<input name="section" value="${esc(m.form.section)}" placeholder="e.g. 001" maxlength="30" /></label></div><div class="form-row"><label>Source publication time<input name="publishedLocal" type="datetime-local" value="${esc(m.form.publishedLocal)}" /></label><label>Source time zone<input name="sourceTimezone" value="${esc(m.form.sourceTimezone)}" placeholder="America/New_York" maxlength="60" /></label></div><div class="form-row"><label>Source message ID<input name="sourceMessageId" value="${esc(m.sourceMessageId)}" maxlength="200" /></label><label>Source version<input name="sourceVersion" value="${esc(m.sourceVersion)}" maxlength="100" /></label></div></details>
-    ${calendar ? "" : `<label class="ai-toggle"><input name="useAI" type="checkbox" ${m.form.useAI ? "checked" : ""} ${!s.aiConfigured ? "disabled" : ""} /><span><strong>Use AI extraction ${!s.aiConfigured ? '<span class="optional">· API key not configured</span>' : ""}</strong><small>${s.aiConfigured ? "Sends this text to your configured OpenAI API. Review any personal information before enabling." : "Local extraction works without an API key and keeps the notice on this device."}</small></span></label>`}
+    ${calendar ? "" : `<label class="ai-toggle"><input name="useAI" type="checkbox" ${m.form.useAI ? "checked" : ""} ${!s.aiConfigured ? "disabled" : ""} /><span><strong>Use AI extraction ${!s.aiConfigured ? '<span class="optional">· API key not configured</span>' : ""}</strong><small>${s.aiConfigured ? `Review the redacted notice before sending to ${esc(s.aiProvider || "the configured model")}.` : "Local extraction works without an API key and keeps the notice on this device."}</small></span></label>`}
     <p class="form-help">${calendar ? "Calendar files are read on this device. Times are shown in Eastern time." : "Schedules are shown in Eastern time. Separate notices with a line containing <code>---</code>."}</p>${m.error ? `<p class="form-error" role="alert">${esc(m.error)}</p>` : ""}
     <div class="dialog-actions">${action("close-modal", "Cancel", "button secondary", m.busy ? "disabled" : "")}<button class="button primary" type="submit" ${m.busy ? "disabled" : ""}>${m.busy ? '<span class="spinner"></span> Extracting…' : `Save original & review ${icon("arrow", 16)}`}</button></div></form>`;
 }
@@ -3625,6 +3708,7 @@ const {  completeSourceSamples, createSourceDemoData, prepareSourceSamples, sour
 const {  findSampleSource, SAMPLE_SOURCES  } = __campusModules["src/lib/sources.ts"];
 const {  simulatedCheck, SIMULATION_SCENARIOS  } = __campusModules["src/lib/reconciliation.ts"];
 const {  isAcademic, parsePlannerRequest, validatePersonalEvent  } = __campusModules["src/lib/planner.ts"];
+const {  adviceModelInput, noticeModelInput, preferenceModelInput  } = __campusModules["src/lib/model-privacy.ts"];
 const {  buildAdviceInput, isAdviceQuestion, localAdvice, readAdviceAnswer  } = __campusModules["src/lib/advice.ts"];
                                                     
 const {  gradeResult, visibleCalendarEntries  } = __campusModules["src/client/phase1.ts"];
@@ -3641,7 +3725,7 @@ const {  activityInventory, activityQueue, activityPhoto, focusedActivity  } = _
 
                                   
                                                                                
-                                                                      
+                                                                                           
                                                                          
                                                                                         
  
@@ -3703,6 +3787,7 @@ function mountCampusApp(root             , transport                  = serverTr
   let disposed = false; let request                         = null; let recognition                          = null;
   let adviceRequest                         = null;
   let preferenceRequest                         = null;
+  let cancelAIReview                          ;
   let lastAdvice                                                    ;
   const statusRequest = new AbortController(); const timers = new Set                               (); const objectURLs = new Set        ();
   let modalOpener                                                                                         = null;
@@ -3769,6 +3854,44 @@ function mountCampusApp(root             , transport                  = serverTr
     const body = root.querySelector(".assistant-body");
     if (body) body.scrollTop = body.scrollHeight;
   }
+  function reviewOnlineRequest(preview        )                   {
+    if (cancelAIReview || disposed) return Promise.resolve(false);
+    const dialog = document.createElement("dialog");
+    dialog.className = "app-dialog ai-review";
+    dialog.setAttribute("aria-labelledby", "ai-review-title");
+    dialog.innerHTML = `<h2 id="ai-review-title">Review before sending</h2>
+      <p class="detail-summary"></p><pre class="original-text" tabindex="0" aria-label="Information to send"></pre>
+      <div class="dialog-actions"><button type="button" class="button secondary" autofocus>Use local</button><button type="button" class="button primary">Send to AI</button></div>`;
+    dialog.querySelector("p") .textContent = `This is the information ${s.aiProvider || "the configured model"} will receive. Check for names or other details you want to keep private. Choose Use local to keep this request on this device.`;
+    dialog.querySelector("pre") .textContent = preview;
+    const [local, send] = dialog.querySelectorAll("button");
+    document.body.append(dialog);
+    return new Promise(resolve => {
+      const finish = (confirmed         ) => {
+        cancelAIReview = undefined;
+        if (dialog.open) dialog.close();
+        dialog.remove();
+        resolve(confirmed);
+      };
+      cancelAIReview = () => finish(false);
+      local.addEventListener("click", cancelAIReview);
+      send.addEventListener("click", () => finish(true));
+      dialog.addEventListener("cancel", event => { event.preventDefault(); finish(false); });
+      try { dialog.showModal(); } catch { finish(false); }
+    });
+  }
+  function reviewAdvice(input             )                   {
+    const { question, previousQuestion, facts, preferences, start, end } = adviceModelInput(input);
+    const { learning, interests, learned } = preferences;
+    const plans = facts.map(f => [`#${f.number} ${f.kind.replaceAll("_", " ")}`, f.date, f.time, f.endDate, f.endTime,
+      f.deadline && "due", f.needsReview && "details need review", f.example && "example"].filter(Boolean).join(" · "));
+    return reviewOnlineRequest([
+      question, previousQuestion && `Earlier question: ${previousQuestion}`,
+      `Preferences: ${learning}% coursework${interests.length ? ` · ${interests.join(", ")}` : ""}.`,
+      learned && `From your choices: ${[learned.emphasis === "learning" ? "coursework" : learned.emphasis === "life" ? "campus life" : null, ...learned.interests].filter(Boolean).join(", ")}.`,
+      `Schedule window: ${start} to ${end}`, plans.length ? plans.join("\n") : "No schedule entries."
+    ].filter(Boolean).join("\n\n"));
+  }
   async function sendAssistant(text        ) {
     const question = text.trim().slice(0, 2000);
     if (!question || s.assistantBusy) return;
@@ -3789,7 +3912,8 @@ function mountCampusApp(root             , transport                  = serverTr
     lastAdvice = { question: input.previousQuestion || question, date: input.date };
     let answer = localAdvice(input);
     let mode                              = "local";
-    if (s.assistantUseAI && s.aiConfigured && transport.advise) {
+    if (s.assistantUseAI && s.aiConfigured && transport.advise && await reviewAdvice(input)) {
+      if (disposed) return;
       const currentRequest = new AbortController();
       adviceRequest = currentRequest;
       const timeout = later(() => currentRequest.abort(), 45000);
@@ -3811,6 +3935,7 @@ function mountCampusApp(root             , transport                  = serverTr
       adviceRequest = null;
       s.assistantBusy = false;
     }
+    if (disposed) return;
     addChat("assistant", answer.text, { mode, sources: answer.references.map(number => sources[number - 1]) });
     render();
     scrollChat();
@@ -3934,7 +4059,8 @@ function mountCampusApp(root             , transport                  = serverTr
     const local = interpretPreferenceDescription(description);
     let proposal = local;
     let mode                 = "local";
-    if (description && fields.has("useAI") && s.aiConfigured && transport.interpretPreferences) {
+    if (description && fields.has("useAI") && s.aiConfigured && transport.interpretPreferences && await reviewOnlineRequest(preferenceModelInput(description).description)) {
+      if (disposed || s.view !== "preferences") return;
       const controller = new AbortController();
       preferenceRequest = controller;
       const timeout = later(() => controller.abort(), 30000);
@@ -3954,6 +4080,7 @@ function mountCampusApp(root             , transport                  = serverTr
       s.preferenceBusy = false;
       if (mode === "local") toast("Used the local interpretation.");
     }
+    if (disposed || s.view !== "preferences") return;
     const current = s.data.preferences;
     const next = { ...current, learning: proposal.learning ?? current.learning,
       interests: proposal.interests.length ? proposal.interests : current.interests,
@@ -4389,6 +4516,13 @@ function mountCampusApp(root             , transport                  = serverTr
     event.preventDefault(); if (s.modal?.type !== "import" || s.modal.busy) return;
     const m = s.modal; try { m.form = validateImport(m.form); } catch (error) { m.error = (error         ).message; render(); return; }
     const calendar = isCalendarText(m.form.text);
+    let useAI = false;
+    if (!calendar && m.form.useAI && s.aiConfigured) {
+      const { notices, publishedAt, sourceTimezone } = noticeModelInput(m.form);
+      const publication = publishedAt ? `Published: ${publishedAt}` : "";
+      useAI = await reviewOnlineRequest([publication, sourceTimezone, ...notices.map(notice => notice.text)].filter(Boolean).join("\n\n"));
+      if (disposed || s.modal !== m) return;
+    }
     const identity = { example: m.example, sourceMessageId: m.sourceMessageId, sourceVersion: m.sourceVersion };
     const previous = s.data.rawMessages.find(r => r.id === m.rawId);
     if (previous && !sameOriginal(previous, m.form, identity)) { m.previousVersionId = previous.id; m.rawId = null; }
@@ -4407,8 +4541,8 @@ function mountCampusApp(root             , transport                  = serverTr
     raw.status = "processing"; raw.error = null; persist(); m.busy = true; m.error = ""; render();
     request = new AbortController(); const currentRequest = request; const timeout = later(() => currentRequest.abort(), 45000);
     try {
-      const result                = calendar ? extractCalendarFile(m.form, new Date()) : await transport.extract(m.form, currentRequest.signal).catch(error => {
-        if (!m.form.useAI) throw error;
+      const result                = calendar ? extractCalendarFile(m.form, new Date()) : await transport.extract({ ...m.form, useAI }, currentRequest.signal).catch(error => {
+        if (!useAI) throw error;
         return { items: extractLocal(m.form), mode: "local", aiStatus: "failed", warnings: ["AI could not finish. Local extraction completed."] };
       });
       if (disposed || s.modal !== m) return;
@@ -4440,8 +4574,8 @@ function mountCampusApp(root             , transport                  = serverTr
   window.addEventListener("hashchange", onHashChange);
   const clock = setInterval(() => { s.now = new Date(); if (!s.modal && !s.listening && !root.querySelector(".workspace-menu[open]") && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName || "")) render(); }, 60000);
   if (!repository.warning) persist(); render();
-  if (!sourceDemo) transport.status(statusRequest.signal).then(status => { if (disposed) return; s.aiConfigured = status?.aiConfigured === true; if (!s.modal) render(); }).catch(() => {});
-  return () => { disposed = true; request?.abort(); adviceRequest?.abort(); preferenceRequest?.abort(); statusRequest.abort(); stopVoice(); clearInterval(clock); for (const timer of timers) clearTimeout(timer); for (const url of objectURLs) URL.revokeObjectURL(url); root.removeEventListener("click", onClick); root.removeEventListener("input", onInput); root.removeEventListener("change", onChange); root.removeEventListener("submit", onSubmit); root.removeEventListener("cancel", onCancel, true); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", onHashChange); };
+  if (!sourceDemo) transport.status(statusRequest.signal).then(status => { if (disposed) return; s.aiConfigured = status?.aiConfigured === true; s.aiProvider = status?.aiProvider; if (!s.modal) render(); }).catch(() => {});
+  return () => { disposed = true; cancelAIReview?.(); request?.abort(); adviceRequest?.abort(); preferenceRequest?.abort(); statusRequest.abort(); stopVoice(); clearInterval(clock); for (const timer of timers) clearTimeout(timer); for (const url of objectURLs) URL.revokeObjectURL(url); root.removeEventListener("click", onClick); root.removeEventListener("input", onInput); root.removeEventListener("change", onChange); root.removeEventListener("submit", onSubmit); root.removeEventListener("cancel", onCancel, true); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", onHashChange); };
 }
 
 return { mountCampusApp };

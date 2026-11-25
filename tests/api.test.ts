@@ -43,7 +43,12 @@ test("oversize bodies are bounded even without a content-length header", async (
   assert.equal((await extractHandler(request({ ...input, text: "a".repeat(130_000) }))).status, 413);
 });
 test("unconfigured AI returns an explicitly labeled local fallback", async () => {
-  const old = process.env.OPENAI_API_KEY; delete process.env.OPENAI_API_KEY;
+  const old = process.env.OPENAI_API_KEY; const oldProvider = process.env.AI_PROVIDER;
+  process.env.AI_PROVIDER = "openai";
+  delete process.env.OPENAI_API_KEY;
   try { const response = await extractHandler(request({ ...input, useAI: true })); assert.equal(response.status, 200); const result = await response.json(); assert.equal(result.aiStatus, "unconfigured"); assert.equal(result.mode, "local"); assert.match(result.warnings.join(" "), /not configured/); }
-  finally { if (old !== undefined) process.env.OPENAI_API_KEY = old; }
+  finally {
+    if (oldProvider === undefined) delete process.env.AI_PROVIDER; else process.env.AI_PROVIDER = oldProvider;
+    if (old !== undefined) process.env.OPENAI_API_KEY = old;
+  }
 });

@@ -7,6 +7,7 @@ import { extractLocal } from "./connectors/manual.ts";
 import { combineNoticeExtraction, extractAI } from "./ai/extract.ts";
 import type { ExtractResult, ImportInput } from "../lib/types.ts";
 import { generateAdvice, validateAdviceInput } from "./ai/advice.ts";
+import { aiProviderLabel } from "./ai/responses.ts";
 
 function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
@@ -30,7 +31,8 @@ export function isLocalRequest(request: Request): boolean {
 }
 export function statusHandler(request: Request): Response {
   if (!isLocalRequest(request)) return json({ error: "This prototype is available only on localhost." }, 403);
-  return json({ aiConfigured: Boolean(process.env.OPENAI_API_KEY), storage: "browser", authentication: false,
+  const aiProvider = aiProviderLabel();
+  return json({ aiConfigured: Boolean(aiProvider), aiProvider, storage: "browser", authentication: false,
     sources: { manual: "available", ...Object.fromEntries(SAMPLE_SOURCES.map(source => [source.id, "not_connected"])) } });
 }
 const attempts = new Map<string, { count: number; since: number }>();
@@ -69,7 +71,7 @@ export async function processNotice(input: ImportInput, now = new Date(), signal
   if (isCalendarText(input.text)) return extractCalendarFile(input, now);
   const items = extractLocal(input, now);
   if (!input.useAI) return { items, mode: "local", warnings: ["Relative dates use the source publication time and time zone."] };
-  if (!process.env.OPENAI_API_KEY) return { items, mode: "local", aiStatus: "unconfigured", warnings: ["AI is not configured. Local extraction completed."] };
+  if (!aiProviderLabel()) return { items, mode: "local", aiStatus: "unconfigured", warnings: ["AI is not configured. Local extraction completed."] };
   try {
     const candidates = await extractAI(input, now, items, signal);
     if (!candidates.length) return { items, mode: "local", aiStatus: "empty", warnings: ["AI returned no candidates. Local extraction completed."] };
@@ -105,7 +107,7 @@ export async function adviceHandler(request: Request): Promise<Response> {
     if ("error" in body) return body.error;
     const input = validateAdviceInput(body.value);
     if (!input) return json({ error: "The question or schedule details are invalid." }, 400);
-    if (!process.env.OPENAI_API_KEY) return json({ error: "AI is not configured." }, 503);
+    if (!aiProviderLabel()) return json({ error: "AI is not configured." }, 503);
     return json(await generateAdvice(input, request.signal));
   } catch {
     return json({ error: "AI advice could not finish." }, 502);
@@ -121,7 +123,7 @@ export async function preferenceHandler(request: Request): Promise<Response> {
     if ("error" in body) return body.error;
     const description = (body.value as { description?: unknown } | null)?.description;
     if (typeof description !== "string" || !description.trim() || description.length > MAX_PREFERENCE_DESCRIPTION) return json({ error: "Check the description length." }, 400);
-    if (!process.env.OPENAI_API_KEY) return json({ error: "AI is unconfigured." }, 503);
+    if (!aiProviderLabel()) return json({ error: "AI is unconfigured." }, 503);
     return json(await interpretPreferenceWithAI(description, request.signal));
   } catch {
     return json({ error: "AI could not interpret these preferences." }, 502);

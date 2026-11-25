@@ -129,7 +129,7 @@ export function assistant(s: UIState): string {
   </div>`;
   const modeControl = s.aiConfigured
     ? `<label class="assistant-ai-option"><input id="assistant-use-ai" type="checkbox" ${s.assistantUseAI ? "checked" : ""} ${s.assistantBusy ? "disabled" : ""}/>
-      <span>Use AI <small>Sends your question and relevant schedule details to OpenAI.</small></span></label>`
+      <span>Use AI <small>Review the redacted question and schedule details before sending to ${esc(s.aiProvider || "the configured model")}.</small></span></label>`
     : '<p class="assistant-disclosure">Schedule checks use saved plans and coursework on this device.</p>';
   return `<div class="assistant-shell is-open"><section class="assistant-panel" role="region" aria-label="Compass planning assistant">
     <header class="assistant-header"><div><h2>Compass</h2></div>${action("assistant-toggle", icon("x", 18), "icon-button", 'aria-label="Close assistant"')}</header>
